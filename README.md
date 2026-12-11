@@ -2,6 +2,16 @@
 
 A personal, offline developer toolkit written in Rust with [egui](https://github.com/emilk/egui).
 
+## The name
+
+**Ox** + **bench**:
+
+- **Ox** is short for *oxide*. Rust is iron oxide, and "ox" is a common nod to Rust in the
+  names of Rust projects.
+- **Bench** as in *workbench*: one surface with every everyday developer tool laid out on it.
+
+A Rust-made workbench for developers.
+
 ## Layout
 
 - `crates/oxbench-core`: pure tool logic, with no GUI dependency, fully unit-tested
