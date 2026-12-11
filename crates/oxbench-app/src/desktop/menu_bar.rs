@@ -174,6 +174,10 @@ mod unsupported {
 
     pub struct MenuBarIcon;
 
+    #[expect(
+        clippy::unused_self,
+        reason = "keeps the same methods as the icon on macOS and Windows"
+    )]
     impl MenuBarIcon {
         pub fn new(_ctx: &egui::Context, _sender: Sender<DesktopEvent>) -> Self {
             Self

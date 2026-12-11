@@ -21,6 +21,13 @@ pub enum DesktopEvent {
     Show,
     /// Save the clipboard into Saved Clips.
     SaveClipboard,
+    #[cfg_attr(
+        target_os = "linux",
+        expect(
+            dead_code,
+            reason = "only the menu bar icon sends it, and Linux has none"
+        )
+    )]
     OpenTool(ToolId),
     Quit,
 }
