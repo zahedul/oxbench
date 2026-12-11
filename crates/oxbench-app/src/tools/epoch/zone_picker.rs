@@ -13,7 +13,8 @@ pub fn describe_zone(zone: Zone, local_zone_name: Option<&str>) -> String {
     }
 }
 
-/// A dropdown of every IANA zone with a filter box, plus Local and UTC at the top.
+/// A dropdown of every IANA zone with a filter box, plus Local and UTC at the top. Its label
+/// is added after it, for a row laid out right to left.
 pub fn show_zone_picker(
     ui: &mut egui::Ui,
     zone: &mut Zone,
@@ -21,9 +22,15 @@ pub fn show_zone_picker(
     local_zone_name: Option<&str>,
     now: DateTime<Utc>,
 ) {
-    let label = ui.label("Time zone");
+    let offset = format_offset(zone.to_zoned(now).offset().local_minus_utc());
+    let zone_name = describe_zone(*zone, local_zone_name);
+    let selected = if offset == zone_name {
+        zone_name
+    } else {
+        format!("{zone_name}  {offset}")
+    };
     let combo = egui::ComboBox::from_id_salt("epoch_zone")
-        .selected_text(describe_zone(*zone, local_zone_name))
+        .selected_text(selected)
         .width(PICKER_WIDTH)
         .height(POPUP_HEIGHT)
         // Clicking the filter box must not close the list; a pick closes it explicitly below.
@@ -57,6 +64,8 @@ pub fn show_zone_picker(
                 ui.close();
             }
         });
+    // Added after the dropdown because the row runs right to left.
+    let label = ui.weak("Time zone");
     // Names the dropdown for screen readers, since its visible label sits beside it.
     let _ = combo.response.labelled_by(label.id);
 }

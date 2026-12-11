@@ -45,7 +45,7 @@ fn starts_with_the_current_time_and_filled_cards() {
     // The current time, and the date card, which starts filled with the current time.
     assert_eq!(harness.query_all_by_label("1700000000000").count(), 2);
     harness.get_by_label("now");
-    harness.get_by_label("1 day, 1 hour, 1 minute and 1 second");
+    harness.get_by_label("LIVE");
 }
 
 #[test]
@@ -54,8 +54,10 @@ fn detects_milliseconds_and_shows_every_format() {
     rerun_with(&mut harness, |converter| {
         converter.timestamp_input = "1700000000123".to_owned();
     });
-    harness.get_by_label("Read as milliseconds.");
+    harness.get_by_label("milliseconds");
     harness.get_by_label("2023-11-14T22:13:20.123Z");
+    harness.get_by_label_contains("More formats").click();
+    harness.run();
     harness.get_by_label("Tue, 14 Nov 2023 22:13:20 +0000");
     harness.get_by_label("Day 318 of 2023 · ISO week 46 of 2023");
 }
@@ -67,7 +69,7 @@ fn a_chosen_unit_overrides_detection() {
         converter.timestamp_unit = Some(TimeUnit::Milliseconds);
     });
     harness.get_by_label("1970-01-20T16:13:20Z");
-    assert!(harness.query_by_label("Read as seconds.").is_none());
+    assert!(harness.query_by_label("seconds").is_none());
 }
 
 #[test]
@@ -76,8 +78,9 @@ fn shows_the_chosen_zone_beside_utc() {
     rerun_with(&mut harness, |converter| {
         converter.timestamp_input = "0".to_owned();
     });
-    harness.get_by_label("Thursday, 1 January 1970 00:00:00 UTC");
-    harness.get_by_label("Thursday, 1 January 1970 09:00:00 UTC+09:00");
+    harness.get_by_label("Thu, 01 Jan 1970, 00:00:00");
+    harness.get_by_label("Thu, 01 Jan 1970, 09:00:00");
+    assert!(harness.query_by_label("previous day").is_none());
     harness.get_by_label("1970-01-01T09:00:00+09:00");
     harness.get_by_label("53 years ago");
     assert!(harness.query_all_by_label("Asia/Tokyo").count() >= 1);
@@ -132,6 +135,7 @@ fn reports_an_unreadable_date() {
 fn lists_day_month_and_year_boundaries() {
     let mut harness = open_converter(Zone::Utc);
     rerun_with(&mut harness, |converter| {
+        converter.view = super::View::Periods;
         converter.period_input = "2024-02-15".to_owned();
     });
     for timestamp in [
@@ -149,6 +153,10 @@ fn lists_day_month_and_year_boundaries() {
 #[test]
 fn breaks_seconds_into_a_duration() {
     let mut harness = open_converter(Zone::Utc);
+    rerun_with(&mut harness, |converter| {
+        converter.view = super::View::Duration;
+    });
+    harness.get_by_label("1 day, 1 hour, 1 minute and 1 second");
     harness.get_by_label("1d 01:01:01");
     harness.get_by_label("1501.017");
     harness.get_by_label("25.017");
@@ -182,4 +190,35 @@ fn zone_picker_filters_and_picks_a_zone() {
             .query_by_label_contains("Asia/Kolkata  (UTC+05:30)")
             .is_none()
     );
+}
+
+#[test]
+fn pause_freezes_the_current_time() {
+    let mut harness = open_converter(Zone::Utc);
+    harness.get_by_label("Pause").click();
+    harness.run();
+    assert!(harness.state().paused_at.is_some());
+    harness.get_by_label("PAUSED");
+    harness.get_by_label("Resume").click();
+    harness.run();
+    assert!(harness.state().paused_at.is_none());
+}
+
+#[test]
+fn copies_a_timestamp_as_code() {
+    let mut harness = open_converter(Zone::Utc);
+    rerun_with(&mut harness, |converter| {
+        converter.date_input = "2024-01-01T00:00:00Z".to_owned();
+    });
+    harness.get_by_label("new Date(1704067200000)");
+    harness.get_by_label("Python").click();
+    harness.run();
+    harness.get_by_label("datetime.fromtimestamp(1704067200, tz=timezone.utc)");
+}
+
+#[test]
+fn marks_a_utc_date_that_falls_on_another_day() {
+    // 22:13 UTC on 14 November is already 15 November in Tokyo.
+    let harness = open_converter(tokyo());
+    harness.get_by_label("previous day");
 }
