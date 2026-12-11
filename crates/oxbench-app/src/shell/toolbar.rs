@@ -9,14 +9,17 @@ use super::theme::{next_theme, theme_icon, theme_label};
 use crate::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{icon_font, semibold_family};
 use crate::style::icons;
-use crate::style::palette::Palette;
+use crate::style::palette::{Palette, category_tint};
 use crate::style::window::make_window_draggable;
 use crate::widgets::icon_button::{show_icon_button, show_toggle_icon_button};
+use crate::widgets::nav_row::paint_icon_tile;
 use crate::workspace::Workspace;
 
-pub const TOOLBAR_HEIGHT: f32 = 52.0;
+pub const TOOLBAR_HEIGHT: f32 = 56.0;
 const SEARCH_BUTTON_WIDTH: f32 = 200.0;
-const TITLE_TEXT_X: f32 = 30.0;
+const TITLE_TILE_SIZE: f32 = 32.0;
+const TITLE_TEXT_X: f32 = TITLE_TILE_SIZE + 12.0;
+const TOOLBAR_PADDING_X: f32 = 16.0;
 
 pub fn show_toolbar(
     ui: &mut egui::Ui,
@@ -26,28 +29,38 @@ pub fn show_toolbar(
     settings_view: &SettingsView<'_>,
     actions: &mut Vec<ShellAction>,
 ) {
-    make_window_draggable(ui, ui.max_rect(), "toolbar");
-    let active_tool = workspace.active_tool.map(ToolId::meta);
-    ui.horizontal_centered(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            show_settings_button(ui, settings_view, actions);
-            if show_icon_button(ui, theme_icon(theme), theme_label(theme)).clicked() {
-                actions.push(ShellAction::SetTheme(next_theme(theme)));
-            }
-            ui.add_space(4.0);
-            if show_search_button(ui, palette_shortcut).clicked() {
-                actions.push(ShellAction::OpenPalette);
-            }
-            if let Some(tool) = active_tool {
-                show_favorite_button(ui, workspace, tool, actions);
-            }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                if let Some(tool) = active_tool {
-                    show_tool_title(ui, tool);
-                }
-            });
-        });
+    let palette = Palette::of(ui);
+    let (bar_rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), TOOLBAR_HEIGHT),
+        Sense::hover(),
+    );
+    make_window_draggable(ui, bar_rect, "toolbar");
+    ui.painter().hline(
+        bar_rect.x_range(),
+        bar_rect.bottom(),
+        egui::Stroke::new(1.0, palette.border),
+    );
+    // The controls go first, from the right, so the title gets whatever width is left.
+    let mut bar = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(bar_rect.shrink2(egui::vec2(TOOLBAR_PADDING_X, 0.0)))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    bar.spacing_mut().item_spacing.x = 4.0;
+    show_settings_button(&mut bar, settings_view, actions);
+    if show_icon_button(&mut bar, theme_icon(theme), theme_label(theme)).clicked() {
+        actions.push(ShellAction::SetTheme(next_theme(theme)));
+    }
+    bar.add_space(4.0);
+    if show_search_button(&mut bar, palette_shortcut).clicked() {
+        actions.push(ShellAction::OpenPalette);
+    }
+    let Some(tool) = workspace.active_tool.map(ToolId::meta) else {
+        return;
+    };
+    show_favorite_button(&mut bar, workspace, tool, actions);
+    bar.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        show_tool_title(ui, tool);
     });
 }
 
@@ -57,12 +70,16 @@ fn show_tool_title(ui: &mut egui::Ui, tool: ToolMeta) {
     let palette = Palette::of(ui);
     let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.text(
-        rect.left_center(),
-        Align2::LEFT_CENTER,
+    let tile = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), rect.center().y - TITLE_TILE_SIZE / 2.0),
+        egui::vec2(TITLE_TILE_SIZE, TITLE_TILE_SIZE),
+    );
+    paint_icon_tile(
+        &painter,
+        tile,
         tool.icon,
-        icon_font(19.0),
-        palette.accent,
+        category_tint(tool.category),
+        &palette,
     );
     let text_left = rect.left() + TITLE_TEXT_X;
     painter.text(
@@ -107,9 +124,9 @@ fn show_search_button(ui: &mut egui::Ui, shortcut: &str) -> egui::Response {
     let fill = if response.hovered() {
         palette.surface_hover
     } else {
-        palette.surface
+        palette.panel
     };
-    painter.rect_filled(rect, 7, fill);
+    painter.rect_filled(rect, 8, fill);
     painter.text(
         rect.left_center() + egui::vec2(10.0, 0.0),
         Align2::LEFT_CENTER,

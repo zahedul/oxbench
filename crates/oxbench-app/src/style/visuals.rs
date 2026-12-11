@@ -5,8 +5,8 @@ use eframe::egui::{
 use super::fonts::semibold_family;
 use super::palette::{DARK, LIGHT, Palette};
 
-const WIDGET_RADIUS: u8 = 6;
-const WINDOW_RADIUS: u8 = 10;
+const WIDGET_RADIUS: u8 = 7;
+const WINDOW_RADIUS: u8 = 12;
 
 pub fn apply_visuals(ctx: &egui::Context) {
     ctx.set_visuals_of(Theme::Dark, build_visuals(&DARK, Visuals::dark()));
@@ -43,8 +43,8 @@ fn build_visuals(palette: &Palette, base: Visuals) -> Visuals {
     let mut visuals = base;
     let radius = CornerRadius::same(WIDGET_RADIUS);
 
-    visuals.panel_fill = palette.panel;
-    visuals.window_fill = palette.panel;
+    visuals.panel_fill = palette.canvas;
+    visuals.window_fill = palette.background;
     visuals.window_stroke = Stroke::new(1.0, palette.border_strong);
     visuals.window_corner_radius = CornerRadius::same(WINDOW_RADIUS);
     visuals.menu_corner_radius = CornerRadius::same(8);

@@ -6,13 +6,14 @@ use crate::APP_NAME;
 use crate::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{icon_font, semibold_family};
 use crate::style::icons;
-use crate::style::palette::Palette;
-use crate::widgets::nav_row::show_section_label;
+use crate::style::palette::{Palette, category_tint};
+use crate::widgets::nav_row::{paint_icon_tile, paint_raised, show_section_label};
 use crate::workspace::Workspace;
 
 const CONTENT_MAX_WIDTH: f32 = 1100.0;
 const CARD_SIZE: egui::Vec2 = egui::vec2(272.0, 80.0);
 const CARD_GAP: f32 = 12.0;
+const CARD_RADIUS: u8 = 12;
 const SEARCH_BAR_MAX_WIDTH: f32 = 560.0;
 
 pub fn show_home(
@@ -79,10 +80,10 @@ fn show_search_bar(ui: &mut egui::Ui, shortcut: &str) -> egui::Response {
     } else {
         palette.border
     };
-    painter.rect_filled(rect, 8, palette.surface);
+    painter.rect_filled(rect, 10, palette.panel);
     painter.rect_stroke(
         rect,
-        8,
+        10,
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
@@ -141,30 +142,28 @@ fn show_tool_card(ui: &mut egui::Ui, tool: ToolMeta) -> egui::Response {
         return response;
     }
     let painter = ui.painter();
-    let (fill, border) = if response.hovered() {
-        (palette.surface_hover, palette.accent)
+    if response.hovered() {
+        paint_raised(painter, rect, CARD_RADIUS, palette.surface, &palette);
+        painter.rect_stroke(
+            rect,
+            CARD_RADIUS,
+            egui::Stroke::new(1.0, palette.border),
+            egui::StrokeKind::Inside,
+        );
     } else {
-        (palette.surface, palette.border)
-    };
-    painter.rect_filled(rect, 8, fill);
-    painter.rect_stroke(
-        rect,
-        8,
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
+        painter.rect_filled(rect, CARD_RADIUS, palette.panel);
+    }
 
     let icon_box = egui::Rect::from_min_size(
         rect.left_top() + egui::vec2(14.0, 14.0),
         egui::vec2(36.0, 36.0),
     );
-    painter.rect_filled(icon_box, 8, palette.accent_soft);
-    painter.text(
-        icon_box.center(),
-        Align2::CENTER_CENTER,
+    paint_icon_tile(
+        painter,
+        icon_box,
         tool.icon,
-        icon_font(19.0),
-        palette.accent,
+        category_tint(tool.category),
+        &palette,
     );
 
     let text_left = icon_box.right() + 12.0;

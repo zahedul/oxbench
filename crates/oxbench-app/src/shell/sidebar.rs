@@ -3,15 +3,15 @@ use eframe::egui;
 use super::{FAVORITE_KEYS, ShellAction};
 use crate::registry::{Category, ToolMeta, list_tools_in, search_tools};
 use crate::style::icons::{self, icon_text};
-use crate::style::palette::Palette;
+use crate::style::palette::{Palette, category_tint};
 use crate::style::window::{TITLEBAR_INSET, make_window_draggable};
 use crate::widgets::nav_row::{
-    show_collapsible_section, show_nav_row, show_nav_row_with_hint, show_sidebar_heading,
+    NavItem, show_collapsible_section, show_nav_row, show_sidebar_heading,
 };
 use crate::workspace::{SidebarSection, Workspace};
 
-const FILTER_RADIUS: u8 = 7;
-const FILTER_HEIGHT: f32 = 28.0;
+const FILTER_RADIUS: u8 = 8;
+const FILTER_HEIGHT: f32 = 30.0;
 /// Room kept at the end of the filter field for its clear button.
 const FILTER_CLEAR_WIDTH: f32 = 20.0;
 
@@ -21,6 +21,7 @@ pub fn show_sidebar(
     filter: &mut String,
     actions: &mut Vec<ShellAction>,
 ) {
+    let palette = Palette::of(ui);
     show_titlebar_space(ui);
     show_filter_field(ui, filter);
     ui.add_space(8.0);
@@ -28,13 +29,19 @@ pub fn show_sidebar(
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.spacing_mut().item_spacing.y = 2.0;
             if !filter.trim().is_empty() {
                 show_filtered_tools(ui, workspace, filter, actions);
                 return;
             }
-            let is_home = workspace.active_tool.is_none();
-            if show_nav_row(ui, icons::HOUSE, "Home", is_home).clicked() {
+            let home = NavItem {
+                icon: icons::HOUSE,
+                tint: palette.accent,
+                label: "Home",
+                is_active: workspace.active_tool.is_none(),
+                hint: None,
+            };
+            if show_nav_row(ui, home).clicked() {
                 actions.push(ShellAction::ShowHome);
             }
             show_favorites(ui, workspace, actions);
@@ -58,7 +65,8 @@ fn show_titlebar_space(ui: &mut egui::Ui) {
 fn show_filter_field(ui: &mut egui::Ui, filter: &mut String) {
     let palette = Palette::of(ui);
     egui::Frame::default()
-        .fill(palette.sidebar_hover)
+        .fill(palette.tile)
+        .stroke(egui::Stroke::new(1.0, palette.tile_border))
         .corner_radius(FILTER_RADIUS)
         .inner_margin(egui::Margin::symmetric(8, 0))
         .show(ui, |ui| {
@@ -181,9 +189,14 @@ fn show_tool_row(
     shortcut: Option<&str>,
     actions: &mut Vec<ShellAction>,
 ) {
-    let is_active = workspace.active_tool == Some(tool.id);
-    let response = show_nav_row_with_hint(ui, tool.icon, tool.name, is_active, shortcut)
-        .on_hover_text(tool.summary);
+    let item = NavItem {
+        icon: tool.icon,
+        tint: category_tint(tool.category),
+        label: tool.name,
+        is_active: workspace.active_tool == Some(tool.id),
+        hint: shortcut,
+    };
+    let response = show_nav_row(ui, item);
     if response.clicked() {
         actions.push(ShellAction::OpenTool(tool.id));
     }

@@ -56,7 +56,7 @@ impl CommandPalette {
         let mut chosen: Option<ToolId> = None;
         let palette = Palette::of_context(ctx);
         let frame = egui::Frame::default()
-            .fill(palette.panel)
+            .fill(palette.background)
             .stroke(egui::Stroke::new(1.0, palette.border_strong))
             .corner_radius(12)
             .inner_margin(10)
