@@ -38,7 +38,6 @@ pub const PARAGRAPH: &str = "\u{E960}";
 pub const PASSWORD: &str = "\u{E752}";
 pub const QR_CODE: &str = "\u{E3E6}";
 pub const SEAL_CHECK: &str = "\u{E606}";
-pub const SHIELD_CHECK: &str = "\u{E40C}";
 pub const STAR: &str = "\u{E46A}";
 pub const SUN: &str = "\u{E472}";
 pub const WARNING_CIRCLE: &str = "\u{E4E2}";

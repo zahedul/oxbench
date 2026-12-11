@@ -60,7 +60,7 @@ fn hashes_in_the_background_and_checks_the_result() {
         state.cost = to_usize(MIN_COST);
     }
     harness.run();
-    click_button(&mut harness, "Hash");
+    click_button(&mut harness, "Generate hash");
     step_until(&mut harness, |state| !state.hash_job.is_running());
     let JobSlot::Finished(outcome) = &harness.state().hash_job else {
         panic!("hashing did not finish");
@@ -87,7 +87,7 @@ fn check_it_uses_the_password_that_was_hashed() {
         state.cost = to_usize(MIN_COST);
     }
     harness.run();
-    click_button(&mut harness, "Hash");
+    click_button(&mut harness, "Generate hash");
     step_until(&mut harness, |state| !state.hash_job.is_running());
     "hunter3".clone_into(&mut harness.state_mut().hash_input);
     harness.run();
@@ -128,15 +128,15 @@ fn explains_a_malformed_hash() {
     "not a hash".clone_into(&mut harness.state_mut().verify_hash);
     harness.run();
     harness.get_by_label("A bcrypt hash looks like $2b$12$ followed by 53 characters.");
-    let verify_buttons = harness
+    let verify_button = harness
         .get_all_by_role(egui::accesskit::Role::Button)
-        .filter(|node| {
+        .find(|node| {
             node.accesskit_node()
                 .label()
                 .is_some_and(|label| label.ends_with("Verify"))
         })
-        .count();
-    assert_eq!(verify_buttons, 0);
+        .expect("a Verify button");
+    assert!(verify_button.accesskit_node().is_disabled());
 }
 
 #[test]
@@ -145,4 +145,11 @@ fn warns_about_long_passwords() {
     harness.state_mut().hash_input = "a".repeat(73);
     harness.run();
     harness.get_by_label("Bcrypt uses only the first 72 bytes; the rest is ignored.");
+}
+
+#[test]
+fn groups_large_numbers() {
+    assert_eq!(super::group_thousands(16), "16");
+    assert_eq!(super::group_thousands(4096), "4,096");
+    assert_eq!(super::group_thousands(2_147_483_648), "2,147,483,648");
 }

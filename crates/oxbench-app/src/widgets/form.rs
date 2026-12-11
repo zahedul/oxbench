@@ -9,8 +9,6 @@ use crate::style::palette::Palette;
 use crate::widgets::section_title::{caption_text, show_label_named};
 
 const LABEL_COLUMN_WIDTH: f32 = 96.0;
-const SLIDER_WIDTH: f32 = 220.0;
-const SLIDER_HEIGHT: f32 = 20.0;
 
 /// A two-column grid; add rows with the `show_*_row` functions below.
 pub fn show_form(ui: &mut egui::Ui, id_salt: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
@@ -45,33 +43,6 @@ pub fn show_choice_row<T: Copy + PartialEq>(
     let _ = combo.response.labelled_by(label_response.id);
     ui.end_row();
     *current != before
-}
-
-/// A slider row for a count or length. Returns whether the value changed.
-pub fn show_slider_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut usize,
-    range: RangeInclusive<usize>,
-) -> bool {
-    let label_response = show_row_label(ui, label);
-    // Scoped, so the wider slider does not leak into later rows of the grid.
-    let changed = ui
-        .scope(|ui| {
-            ui.spacing_mut().slider_width = SLIDER_WIDTH;
-            // The handle scales with the row height, which suits buttons but not a slider.
-            ui.spacing_mut().interact_size.y = SLIDER_HEIGHT;
-            ui.add(
-                egui::Slider::new(value, range)
-                    .clamping(egui::SliderClamping::Always)
-                    .trailing_fill(true),
-            )
-            .labelled_by(label_response.id)
-            .changed()
-        })
-        .inner;
-    ui.end_row();
-    changed
 }
 
 /// A number field row for values that are usually typed, such as how many to generate.
