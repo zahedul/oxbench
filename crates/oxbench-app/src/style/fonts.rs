@@ -7,9 +7,8 @@ const INTER: &str = "inter";
 const INTER_SEMIBOLD: &str = "inter-semibold";
 const JETBRAINS_MONO: &str = "jetbrains-mono";
 const PHOSPHOR: &str = "phosphor";
-const PREFERRED_TEXT: &str = "ubuntu";
-const PREFERRED_MEDIUM: &str = "ubuntu-medium";
-const PREFERRED_MONO: &str = "ubuntu-mono";
+const PREFERRED_REGULAR: &str = "fira-mono";
+const PREFERRED_MEDIUM: &str = "fira-mono-medium";
 #[cfg(target_os = "macos")]
 const SF_PRO: &str = "sf-pro";
 #[cfg(target_os = "macos")]
@@ -125,24 +124,22 @@ fn names(fonts: &[&str]) -> Vec<String> {
     fonts.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// The Ubuntu font family, when it is installed: Ubuntu for the interface, its Medium cut for
-/// headings and Ubuntu Mono for code. Read from the user's fonts, never bundled.
+/// Fira Mono, when it is installed, for the whole interface and code alike, with its Medium
+/// cut for headings. Read from the user's fonts, never bundled.
 fn install_preferred_fonts(fonts: &mut FontDefinitions) -> Option<PrimaryFonts> {
-    let text = read_installed_font("Ubuntu-Regular.ttf")?;
-    let mono = read_installed_font("UbuntuMono-Regular.ttf")?;
-    insert_owned_font(fonts, PREFERRED_TEXT, text);
-    insert_owned_font(fonts, PREFERRED_MONO, mono);
-    let semibold = match read_installed_font("Ubuntu-Medium.ttf") {
+    let regular = read_installed_font("FiraMono-Regular.ttf")?;
+    insert_owned_font(fonts, PREFERRED_REGULAR, regular);
+    let semibold = match read_installed_font("FiraMono-Medium.ttf") {
         Some(medium) => {
             insert_owned_font(fonts, PREFERRED_MEDIUM, medium);
             names(&[PREFERRED_MEDIUM])
         }
-        None => names(&[PREFERRED_TEXT]),
+        None => names(&[PREFERRED_REGULAR]),
     };
     Some(PrimaryFonts {
-        text: names(&[PREFERRED_TEXT]),
+        text: names(&[PREFERRED_REGULAR]),
         semibold,
-        mono: names(&[PREFERRED_MONO]),
+        mono: names(&[PREFERRED_REGULAR]),
     })
 }
 
