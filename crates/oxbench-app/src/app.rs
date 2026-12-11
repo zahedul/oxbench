@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 use crate::desktop::{Desktop, DesktopEvent, DesktopStatus};
 use crate::registry::ToolId;
 use crate::settings::Settings;
-use crate::shell::ShellAction;
 use crate::shell::command_palette::CommandPalette;
 use crate::shell::home::show_home;
 use crate::shell::settings_menu::{SettingsView, show_release_link};
 use crate::shell::sidebar::show_sidebar;
 use crate::shell::toolbar::{TOOLBAR_HEIGHT, show_toolbar};
+use crate::shell::{FAVORITE_KEYS, ShellAction};
 use crate::style::install_style;
 use crate::style::palette::Palette;
 use crate::style::window::match_window_theme;
@@ -22,17 +22,6 @@ use crate::widgets::card::show_card;
 use crate::workspace::Workspace;
 
 const PALETTE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
-const FAVORITE_KEYS: [Key; 9] = [
-    Key::Num1,
-    Key::Num2,
-    Key::Num3,
-    Key::Num4,
-    Key::Num5,
-    Key::Num6,
-    Key::Num7,
-    Key::Num8,
-    Key::Num9,
-];
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -156,6 +145,7 @@ impl OxbenchApp {
                 // Full favorites are visible in the sidebar, so a refused add needs no message.
                 self.workspace.toggle_favorite(id);
             }
+            ShellAction::ToggleSection(section) => self.workspace.toggle_collapsed(section),
             ShellAction::OpenPalette => self.palette.open(),
             ShellAction::SetTheme(theme) => {
                 self.theme = theme;

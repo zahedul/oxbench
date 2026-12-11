@@ -136,6 +136,32 @@ fn switching_tools_keeps_the_inputs_of_the_last_one() {
 }
 
 #[test]
+fn clicking_a_section_title_folds_its_tools() {
+    let mut harness = launch();
+    harness.state_mut().workspace.show_home();
+    harness.run();
+    let sidebar_rows =
+        |harness: &Harness<'_, OxbenchApp>| harness.get_all_by_label("Bcrypt").count();
+    let rows_before = sidebar_rows(&harness);
+    harness.get_by_label("Security").click();
+    harness.run();
+    let security = crate::workspace::SidebarSection::Category(crate::registry::Category::Security);
+    assert!(harness.state().workspace.is_collapsed(security));
+    assert_eq!(sidebar_rows(&harness), rows_before - 1);
+}
+
+#[test]
+fn the_sidebar_search_filters_and_its_button_clears_it() {
+    let mut harness = launch();
+    harness.state_mut().sidebar_filter = "zebra".to_owned();
+    harness.run();
+    harness.get_by_label_contains("No tools match");
+    harness.get_by_label("Clear search").click();
+    harness.run();
+    assert_eq!(harness.state().sidebar_filter, "");
+}
+
+#[test]
 fn theme_button_cycles_the_theme() {
     let mut harness = launch();
     harness.get_by_label("Theme: System").click();

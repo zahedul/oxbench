@@ -2,10 +2,17 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::registry::ToolId;
+use crate::registry::{Category, ToolId};
 
 pub const MAX_FAVORITES: usize = 9;
 const MAX_RECENT: usize = 6;
+
+/// A foldable group of rows in the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SidebarSection {
+    Favorites,
+    Category(Category),
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -16,6 +23,8 @@ pub struct Workspace {
     pub favorites: Vec<ToolId>,
     /// Most recent first.
     pub recent: Vec<ToolId>,
+    /// Sidebar sections folded shut.
+    pub collapsed_sections: Vec<SidebarSection>,
 }
 
 impl Workspace {
@@ -51,6 +60,18 @@ impl Workspace {
         dedupe_in_place(&mut self.recent);
         self.favorites.truncate(MAX_FAVORITES);
         self.recent.truncate(MAX_RECENT);
+    }
+
+    pub fn is_collapsed(&self, section: SidebarSection) -> bool {
+        self.collapsed_sections.contains(&section)
+    }
+
+    pub fn toggle_collapsed(&mut self, section: SidebarSection) {
+        if let Some(index) = self.collapsed_sections.iter().position(|s| *s == section) {
+            self.collapsed_sections.remove(index);
+            return;
+        }
+        self.collapsed_sections.push(section);
     }
 
     fn remember_recent(&mut self, id: ToolId) {
@@ -128,11 +149,23 @@ mod tests {
     }
 
     #[test]
+    fn toggling_a_section_folds_then_unfolds_it() {
+        let security = SidebarSection::Category(Category::Security);
+        let mut workspace = Workspace::default();
+        workspace.toggle_collapsed(security);
+        assert!(workspace.is_collapsed(security));
+        assert!(!workspace.is_collapsed(SidebarSection::Favorites));
+        workspace.toggle_collapsed(security);
+        assert!(!workspace.is_collapsed(security));
+    }
+
+    #[test]
     fn normalize_repairs_an_inconsistent_save() {
         let mut workspace = Workspace {
             active_tool: None,
             favorites: vec![Bcrypt, Bcrypt],
             recent: vec![JsonViewer, JsonViewer],
+            collapsed_sections: vec![],
         };
         workspace.normalize();
         assert_eq!(workspace.favorites, [Bcrypt]);
