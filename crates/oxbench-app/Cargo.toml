@@ -28,9 +28,6 @@ egui_kittest = { version = "0.37.0", features = ["eframe", "snapshot", "wgpu"] }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 tray-icon = "0.26.1"
 
-[target.'cfg(target_os = "macos")'.dependencies]
-window-vibrancy = "0.8.1"
-
 # `cargo packager --release` builds the installers into target/packages. macOS builds are
 # ad-hoc signed ("-"); set a Developer ID here and APPLE_* variables in the environment to
 # sign and notarise them for other Macs (see README).

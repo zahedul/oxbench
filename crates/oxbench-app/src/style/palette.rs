@@ -18,7 +18,7 @@ pub struct Palette {
     pub accent: Color32,
     /// Accent tint for selected rows and highlights.
     pub accent_soft: Color32,
-    /// Translucent row tints, so the frosted sidebar still shows through them.
+    /// Soft, see-through row tints that sit lightly on the sidebar.
     pub sidebar_hover: Color32,
     pub sidebar_selected: Color32,
     pub success: Color32,

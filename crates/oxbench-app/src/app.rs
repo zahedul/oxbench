@@ -14,7 +14,7 @@ use crate::shell::sidebar::show_sidebar;
 use crate::shell::toolbar::{TOOLBAR_HEIGHT, show_toolbar};
 use crate::style::install_style;
 use crate::style::palette::Palette;
-use crate::style::window::{apply_translucency, match_window_theme};
+use crate::style::window::match_window_theme;
 use crate::tool::Tool;
 use crate::tools::create_tool;
 use crate::update_check::{UpdateChecker, UpdateStatus};
@@ -54,8 +54,6 @@ pub struct OxbenchApp {
     desktop: Option<Desktop>,
     desktop_status: DesktopStatus,
     updates: UpdateChecker,
-    /// The desktop shows through the sidebar, so it paints no fill of its own.
-    is_translucent: bool,
 }
 
 impl OxbenchApp {
@@ -78,7 +76,6 @@ impl OxbenchApp {
             desktop: None,
             desktop_status: DesktopStatus::default(),
             updates: UpdateChecker::default(),
-            is_translucent: false,
         }
     }
 
@@ -86,7 +83,6 @@ impl OxbenchApp {
     pub fn with_desktop(creation_context: &eframe::CreationContext<'_>) -> Self {
         let mut app = Self::new(creation_context);
         let ctx = &creation_context.egui_ctx;
-        app.is_translucent = apply_translucency(creation_context);
         match_window_theme(ctx, app.theme);
         let mut desktop = Desktop::new(ctx);
         desktop.apply_settings(app.settings);
@@ -196,18 +192,13 @@ impl eframe::App for OxbenchApp {
         self.collect_shortcut_actions(&ctx, &mut actions);
 
         let palette = Palette::of_context(&ctx);
-        let sidebar_fill = if self.is_translucent {
-            egui::Color32::TRANSPARENT
-        } else {
-            palette.panel
-        };
         egui::Panel::left("sidebar")
             .resizable(true)
             .default_size(220.0)
             .min_size(180.0)
             .frame(
                 egui::Frame::default()
-                    .fill(sidebar_fill)
+                    .fill(palette.panel)
                     .inner_margin(egui::Margin {
                         left: 10,
                         right: 10,
@@ -260,14 +251,6 @@ impl eframe::App for OxbenchApp {
         for action in actions {
             self.apply_action(&ctx, action);
         }
-    }
-
-    /// Transparent where the window is translucent, so the frosted material shows in the sidebar.
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        if self.is_translucent {
-            return [0.0; 4];
-        }
-        visuals.panel_fill.to_normalized_gamma_f32()
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

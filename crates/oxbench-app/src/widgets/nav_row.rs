@@ -10,7 +10,7 @@ const LABEL_X: f32 = 34.0;
 const SECTION_INDENT: f32 = 2.0;
 
 /// A full-width navigation row in the style of a macOS sidebar: icon and label on a rounded,
-/// translucent highlight when hovered or selected.
+/// soft highlight when hovered or selected.
 pub fn show_nav_row(ui: &mut egui::Ui, icon: &str, label: &str, is_active: bool) -> egui::Response {
     let palette = Palette::of(ui);
     let (rect, response) =

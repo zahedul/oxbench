@@ -1,6 +1,6 @@
-//! The native window around the app. On macOS the content runs under a transparent title bar
-//! and the window shows the desktop through a frosted, vibrant material, as Finder and Notes do.
-//! Other platforms keep their usual opaque window.
+//! The native window around the app. On macOS the content runs under a transparent title bar,
+//! with the traffic-light buttons over the sidebar, as in Finder and Notes. Other platforms
+//! keep their usual title bar.
 
 use eframe::egui::{self, ThemePreference};
 
@@ -13,7 +13,6 @@ pub const TITLEBAR_INSET: f32 = 0.0;
 #[cfg(target_os = "macos")]
 pub fn style_viewport(viewport: egui::ViewportBuilder) -> egui::ViewportBuilder {
     viewport
-        .with_transparent(true)
         .with_fullsize_content_view(true)
         .with_titlebar_shown(false)
         .with_title_shown(false)
@@ -24,36 +23,7 @@ pub fn style_viewport(viewport: egui::ViewportBuilder) -> egui::ViewportBuilder 
     viewport
 }
 
-/// Puts the frosted material behind the window. Returns `false` when it is unavailable, so the
-/// sidebar paints its own opaque fill instead.
-#[cfg(target_os = "macos")]
-pub fn apply_translucency(creation_context: &eframe::CreationContext<'_>) -> bool {
-    use window_vibrancy::{NSVisualEffectMaterial, NSVisualEffectState, apply_vibrancy};
-    let applied = apply_vibrancy(
-        creation_context,
-        NSVisualEffectMaterial::Sidebar,
-        Some(NSVisualEffectState::FollowsWindowActiveState),
-        None,
-    );
-    match applied {
-        Ok(()) => true,
-        // The app still works with an opaque sidebar, so this is reported rather than fatal.
-        Err(error) => {
-            eprintln!(
-                "{}: the window can't be made translucent: {error}",
-                crate::APP_NAME
-            );
-            false
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn apply_translucency(_creation_context: &eframe::CreationContext<'_>) -> bool {
-    false
-}
-
-/// The frosted material follows the window's appearance, not egui's, so the two are kept in step.
+/// The traffic-light buttons follow the window's appearance, not egui's, so the two are kept in step.
 pub fn match_window_theme(ctx: &egui::Context, theme: ThemePreference) {
     let system_theme = match theme {
         ThemePreference::Dark => egui::SystemTheme::Dark,
