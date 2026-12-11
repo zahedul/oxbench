@@ -5,7 +5,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use oxbench_core::keypair::KeyAlgorithm;
 
-use super::{KeyPairGenerator, PrivateFormat};
+use super::{KeyFormat, KeyPairGenerator};
 use crate::style::install_style;
 use crate::tasks::step_until;
 use crate::tool::Tool;
@@ -29,7 +29,7 @@ fn click_generate(harness: &mut Harness<'static, KeyPairGenerator>) {
         .find(|node| {
             node.accesskit_node()
                 .label()
-                .is_some_and(|label| label.ends_with("Generate"))
+                .is_some_and(|label| label.ends_with("Generate key pair"))
         })
         .unwrap_or_else(|| panic!("no Generate button"))
         .click();
@@ -40,9 +40,9 @@ fn click_generate(harness: &mut Harness<'static, KeyPairGenerator>) {
 fn shown_private_key(harness: &Harness<'static, KeyPairGenerator>) -> String {
     let generator = harness.state();
     let key_pair = generator.key_pair().unwrap();
-    match generator.private_format {
-        PrivateFormat::OpenSsh => key_pair.private_openssh.clone(),
-        PrivateFormat::Pkcs8 => key_pair.private_pem.clone(),
+    match generator.key_format {
+        KeyFormat::OpenSsh => key_pair.private_openssh.clone(),
+        KeyFormat::Pem => key_pair.private_pem.clone(),
     }
 }
 
@@ -79,8 +79,25 @@ fn generates_the_chosen_algorithm_with_the_comment() {
 #[test]
 fn the_private_key_switches_between_formats() {
     let mut harness = open_generator();
-    harness.get_by_label("PKCS #8 PEM").click();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Format")
+        .click();
     harness.run();
-    assert_eq!(harness.state().private_format, PrivateFormat::Pkcs8);
+    harness.get_by_label("PEM (PKCS #8 and SPKI)").click();
+    harness.run();
+    assert_eq!(harness.state().key_format, KeyFormat::Pem);
     assert!(shown_private_key(&harness).starts_with("-----BEGIN PRIVATE KEY-----"));
+}
+
+#[test]
+fn the_algorithm_tabs_pick_a_family_and_its_default() {
+    let mut harness = open_generator();
+    harness.get_by_label("RSA").click();
+    harness.run();
+    assert_eq!(harness.state().algorithm, KeyAlgorithm::Rsa3072);
+    harness.get_by_label("EC").click();
+    harness.run();
+    assert_eq!(harness.state().algorithm, KeyAlgorithm::EcdsaP256);
+    harness.get_by_label("Keep secret");
+    harness.get_by_label("Safe to share");
 }

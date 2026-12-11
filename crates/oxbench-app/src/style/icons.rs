@@ -20,7 +20,6 @@ pub const CIRCLE_HALF: &str = "\u{E18C}";
 pub const CLOCK: &str = "\u{E19A}";
 pub const COPY: &str = "\u{E1CA}";
 pub const DICE_FIVE: &str = "\u{E1EE}";
-pub const DOWNLOAD_SIMPLE: &str = "\u{E20C}";
 pub const ERASER: &str = "\u{E21E}";
 pub const EYE: &str = "\u{E220}";
 pub const EYE_SLASH: &str = "\u{E224}";

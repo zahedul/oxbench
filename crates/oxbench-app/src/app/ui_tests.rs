@@ -305,7 +305,9 @@ fn render_screenshots() {
         render_step_eight_tools(&mut harness, &output_dir, theme_name);
 
         harness.state_mut().updates = available_update();
-        harness.get_by_label("Settings").click();
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Settings")
+            .click();
         harness.run();
         save_render(&mut harness, &output_dir, &format!("settings-{theme_name}"));
     }
