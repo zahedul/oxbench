@@ -1,42 +1,25 @@
 use eframe::egui;
 
 use super::{FAVORITE_KEYS, ShellAction};
-use crate::registry::{Category, ToolMeta, list_tools_in, search_tools};
-use crate::style::icons::{self, icon_text};
-use crate::style::palette::{Palette, category_tint};
+use crate::registry::{Category, ToolMeta, list_tools_in};
+use crate::style::icons;
+use crate::style::palette::Palette;
 use crate::style::window::{TITLEBAR_INSET, make_window_draggable};
-use crate::widgets::nav_row::{
-    NavItem, show_collapsible_section, show_nav_row, show_sidebar_heading,
-};
+use crate::widgets::nav_row::{NavItem, show_collapsible_section, show_nav_row};
 use crate::workspace::{SidebarSection, Workspace};
 
-const FILTER_RADIUS: u8 = 8;
-const FILTER_HEIGHT: f32 = 30.0;
-/// Room kept at the end of the filter field for its clear button.
-const FILTER_CLEAR_WIDTH: f32 = 20.0;
-
-pub fn show_sidebar(
-    ui: &mut egui::Ui,
-    workspace: &Workspace,
-    filter: &mut String,
-    actions: &mut Vec<ShellAction>,
-) {
-    let palette = Palette::of(ui);
+pub fn show_sidebar(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<ShellAction>) {
     show_titlebar_space(ui);
-    show_filter_field(ui, filter);
-    ui.add_space(8.0);
-
+    egui::Panel::bottom("privacy_footer")
+        .show_separator_line(false)
+        .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 6)))
+        .show(ui, show_privacy_footer);
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            if !filter.trim().is_empty() {
-                show_filtered_tools(ui, workspace, filter, actions);
-                return;
-            }
+            ui.spacing_mut().item_spacing.y = 1.0;
             let home = NavItem {
                 icon: icons::HOUSE,
-                tint: palette.accent,
                 label: "Home",
                 is_active: workspace.active_tool.is_none(),
                 hint: None,
@@ -61,54 +44,24 @@ fn show_titlebar_space(ui: &mut egui::Ui) {
     make_window_draggable(ui, rect, "sidebar_titlebar");
 }
 
-/// A compact, borderless search box in the macOS style. Escape or the clear button empties it.
-fn show_filter_field(ui: &mut egui::Ui, filter: &mut String) {
+/// A quiet reminder that the tools work on this machine alone.
+fn show_privacy_footer(ui: &mut egui::Ui) {
     let palette = Palette::of(ui);
-    egui::Frame::default()
-        .fill(palette.tile)
-        .stroke(egui::Stroke::new(1.0, palette.tile_border))
-        .corner_radius(FILTER_RADIUS)
-        .inner_margin(egui::Margin::symmetric(8, 0))
-        .show(ui, |ui| {
-            ui.set_height(FILTER_HEIGHT);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(
-                    icon_text(icons::MAGNIFYING_GLASS)
-                        .size(13.0)
-                        .color(palette.text_weak),
-                );
-                let has_text = !filter.is_empty();
-                let clear_width = if has_text { FILTER_CLEAR_WIDTH } else { 0.0 };
-                let field = ui.add(
-                    egui::TextEdit::singleline(filter)
-                        .frame(egui::Frame::NONE)
-                        .hint_text("Search")
-                        .font(egui::FontId::proportional(13.0))
-                        .align(egui::Align2::LEFT_CENTER)
-                        .margin(egui::Margin::ZERO)
-                        .desired_width(ui.available_width() - clear_width),
-                );
-                let should_clear_by_key =
-                    field.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape));
-                let should_clear_by_click = has_text && show_clear_button(ui).clicked();
-                if should_clear_by_key || should_clear_by_click {
-                    filter.clear();
-                }
-            });
-        });
-}
-
-fn show_clear_button(ui: &mut egui::Ui) -> egui::Response {
-    let palette = Palette::of(ui);
-    let button =
-        egui::Button::new(icon_text(icons::X).size(11.0).color(palette.text_weak)).frame(false);
-    let response = ui.add(button);
-    // The glyph would otherwise be the button's accessible name.
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, "Clear search")
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (dot, _) = ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(dot.center(), 3.0, palette.success);
+        ui.label(
+            egui::RichText::new("Local \u{b7} Offline")
+                .size(11.5)
+                .color(palette.text_weak),
+        )
+        .on_hover_text(
+            "Every tool runs on this computer. Only the optional update check goes online.",
+        );
     });
-    response.on_hover_text("Clear search")
 }
 
 fn show_category(
@@ -122,26 +75,6 @@ fn show_category(
         return;
     }
     for tool in list_tools_in(category) {
-        show_tool_row(ui, workspace, tool, None, actions);
-    }
-}
-
-fn show_filtered_tools(
-    ui: &mut egui::Ui,
-    workspace: &Workspace,
-    filter: &str,
-    actions: &mut Vec<ShellAction>,
-) {
-    let results = search_tools(filter);
-    if results.is_empty() {
-        ui.add_space(12.0);
-        ui.vertical_centered(|ui| {
-            ui.weak(format!("No tools match \u{201c}{}\u{201d}.", filter.trim()));
-        });
-        return;
-    }
-    show_sidebar_heading(ui, "Results");
-    for tool in results {
         show_tool_row(ui, workspace, tool, None, actions);
     }
 }
@@ -191,7 +124,6 @@ fn show_tool_row(
 ) {
     let item = NavItem {
         icon: tool.icon,
-        tint: category_tint(tool.category),
         label: tool.name,
         is_active: workspace.active_tool == Some(tool.id),
         hint: shortcut,

@@ -4,13 +4,13 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ThemePreference};
 use serde::{Deserialize, Serialize};
 
 use crate::desktop::{Desktop, DesktopEvent, DesktopStatus};
-use crate::registry::ToolId;
+use crate::registry::{ToolId, step_tool};
 use crate::settings::Settings;
 use crate::shell::command_palette::CommandPalette;
 use crate::shell::home::show_home;
 use crate::shell::settings_menu::{SettingsView, show_release_link};
 use crate::shell::sidebar::show_sidebar;
-use crate::shell::toolbar::show_toolbar;
+use crate::shell::toolbar::{TOOLBAR_HEIGHT, show_toolbar};
 use crate::shell::{FAVORITE_KEYS, ShellAction};
 use crate::style::install_style;
 use crate::style::palette::Palette;
@@ -21,7 +21,11 @@ use crate::update_check::{UpdateChecker, UpdateStatus};
 use crate::widgets::card::show_card;
 use crate::workspace::Workspace;
 
-const CONTENT_RADIUS: u8 = 14;
+/// ⌥⌘↓ and ⌥⌘↑ move through the tools in sidebar order.
+const NEXT_TOOL_SHORTCUT: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::ArrowDown);
+const PREVIOUS_TOOL_SHORTCUT: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::ArrowUp);
 const PALETTE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
 
 #[derive(Default, Serialize, Deserialize)]
@@ -39,7 +43,6 @@ pub struct OxbenchApp {
     /// Every tool opened so far. They stay alive, so switching back finds the inputs as they were.
     tools: HashMap<ToolId, Box<dyn Tool>>,
     palette: CommandPalette,
-    sidebar_filter: String,
     /// `None` in tests, which must not register shortcuts or icons on the machine running them.
     desktop: Option<Desktop>,
     desktop_status: DesktopStatus,
@@ -62,7 +65,6 @@ impl OxbenchApp {
             settings: saved.settings,
             tools: HashMap::new(),
             palette: CommandPalette::default(),
-            sidebar_filter: String::new(),
             desktop: None,
             desktop_status: DesktopStatus::default(),
             updates: UpdateChecker::default(),
@@ -130,6 +132,18 @@ impl OxbenchApp {
             if input.consume_shortcut(&PALETTE_SHORTCUT) {
                 actions.push(ShellAction::OpenPalette);
             }
+            if input.consume_shortcut(&NEXT_TOOL_SHORTCUT) {
+                actions.push(ShellAction::OpenTool(step_tool(
+                    self.workspace.active_tool,
+                    1,
+                )));
+            }
+            if input.consume_shortcut(&PREVIOUS_TOOL_SHORTCUT) {
+                actions.push(ShellAction::OpenTool(step_tool(
+                    self.workspace.active_tool,
+                    -1,
+                )));
+            }
             for (key, favorite) in FAVORITE_KEYS.iter().zip(&self.workspace.favorites) {
                 if input.consume_key(Modifiers::COMMAND, *key) {
                     actions.push(ShellAction::OpenTool(*favorite));
@@ -158,14 +172,9 @@ impl OxbenchApp {
         }
     }
 
-    fn show_active_tool(
-        &mut self,
-        ui: &mut egui::Ui,
-        palette_shortcut: &str,
-        actions: &mut Vec<ShellAction>,
-    ) {
+    fn show_active_tool(&mut self, ui: &mut egui::Ui, actions: &mut Vec<ShellAction>) {
         let Some(id) = self.workspace.active_tool else {
-            show_home(ui, &self.workspace, palette_shortcut, actions);
+            show_home(ui, &self.workspace, actions);
             return;
         };
         let tool = self.tools.entry(id).or_insert_with(|| create_tool(id));
@@ -185,60 +194,53 @@ impl eframe::App for OxbenchApp {
         let palette = Palette::of_context(&ctx);
         egui::Panel::left("sidebar")
             .resizable(true)
-            .show_separator_line(false)
-            .default_size(232.0)
-            .min_size(190.0)
+            .default_size(220.0)
+            .min_size(180.0)
             .frame(
                 egui::Frame::default()
-                    .fill(palette.canvas)
+                    .fill(palette.panel)
                     .inner_margin(egui::Margin {
-                        left: 10,
+                        left: 8,
                         right: 8,
-                        top: 8,
-                        bottom: 10,
+                        top: 6,
+                        bottom: 4,
                     }),
             )
             .show(ui, |ui| {
                 self.show_update_notice(ui);
-                show_sidebar(ui, &self.workspace, &mut self.sidebar_filter, &mut actions);
+                show_sidebar(ui, &self.workspace, &mut actions);
+            });
+        egui::Panel::top("toolbar")
+            .exact_size(TOOLBAR_HEIGHT)
+            .frame(egui::Frame::default().fill(palette.background))
+            .show(ui, |ui| {
+                let settings_view = SettingsView {
+                    settings: self.settings,
+                    desktop: &self.desktop_status,
+                    updates: &self.updates,
+                };
+                show_toolbar(
+                    ui,
+                    &self.workspace,
+                    self.theme,
+                    &palette_shortcut,
+                    &settings_view,
+                    &mut actions,
+                );
             });
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::default()
-                    .fill(palette.canvas)
+                    .fill(palette.background)
                     .inner_margin(egui::Margin {
-                        left: 0,
-                        right: 10,
-                        top: 10,
-                        bottom: 10,
+                        left: 18,
+                        right: 18,
+                        top: 12,
+                        bottom: 14,
                     }),
             )
             .show(ui, |ui| {
-                show_content_panel(ui, &palette, |ui| {
-                    let settings_view = SettingsView {
-                        settings: self.settings,
-                        desktop: &self.desktop_status,
-                        updates: &self.updates,
-                    };
-                    show_toolbar(
-                        ui,
-                        &self.workspace,
-                        self.theme,
-                        &palette_shortcut,
-                        &settings_view,
-                        &mut actions,
-                    );
-                    egui::Frame::default()
-                        .inner_margin(egui::Margin {
-                            left: 22,
-                            right: 22,
-                            top: 16,
-                            bottom: 18,
-                        })
-                        .show(ui, |ui| {
-                            self.show_active_tool(ui, &palette_shortcut, &mut actions);
-                        });
-                });
+                self.show_active_tool(ui, &mut actions);
             });
         self.palette.show(&ctx, &mut actions);
 
@@ -255,28 +257,6 @@ impl eframe::App for OxbenchApp {
         };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
-}
-
-/// The floating, rounded panel that holds the toolbar and the current tool.
-fn show_content_panel(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    egui::Frame::default()
-        .fill(palette.background)
-        .corner_radius(CONTENT_RADIUS)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .shadow(egui::Shadow {
-            offset: [0, 2],
-            blur: 12,
-            spread: 0,
-            color: palette.shadow,
-        })
-        .show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            add_contents(ui);
-        });
 }
 
 #[cfg(test)]

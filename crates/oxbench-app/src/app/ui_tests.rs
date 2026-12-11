@@ -31,7 +31,7 @@ fn active_tool(harness: &Harness<'_, OxbenchApp>) -> Option<ToolId> {
 fn starts_on_the_home_screen() {
     let harness = launch();
     assert_eq!(active_tool(&harness), None);
-    harness.get_by_label("Search all tools");
+    harness.get_by_label("Local \u{b7} Offline");
 }
 
 #[test]
@@ -138,27 +138,36 @@ fn switching_tools_keeps_the_inputs_of_the_last_one() {
 #[test]
 fn clicking_a_section_title_folds_its_tools() {
     let mut harness = launch();
-    harness.state_mut().workspace.show_home();
+    // A tool is open so the home screen, which also lists every tool, is out of the way.
+    harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
     harness.run();
     let sidebar_rows =
-        |harness: &Harness<'_, OxbenchApp>| harness.get_all_by_label("Bcrypt").count();
-    let rows_before = sidebar_rows(&harness);
-    harness.get_by_label("Security").click();
+        |harness: &Harness<'_, OxbenchApp>| harness.query_all_by_label("Epoch Converter").count();
+    assert_eq!(sidebar_rows(&harness), 1);
+    harness.get_by_label("Time").click();
     harness.run();
-    let security = crate::workspace::SidebarSection::Category(crate::registry::Category::Security);
-    assert!(harness.state().workspace.is_collapsed(security));
-    assert_eq!(sidebar_rows(&harness), rows_before - 1);
+    let time = crate::workspace::SidebarSection::Category(crate::registry::Category::Time);
+    assert!(harness.state().workspace.is_collapsed(time));
+    assert_eq!(sidebar_rows(&harness), 0);
 }
 
 #[test]
-fn the_sidebar_search_filters_and_its_button_clears_it() {
+fn next_and_previous_tool_shortcuts_follow_the_sidebar() {
     let mut harness = launch();
-    harness.state_mut().sidebar_filter = "zebra".to_owned();
+    let shortcut = Modifiers::COMMAND.plus(Modifiers::ALT);
+    harness.key_press_modifiers(shortcut, Key::ArrowDown);
     harness.run();
-    harness.get_by_label_contains("No tools match");
-    harness.get_by_label("Clear search").click();
+    let first = crate::registry::step_tool(None, 1);
+    assert_eq!(active_tool(&harness), Some(first));
+    harness.key_press_modifiers(shortcut, Key::ArrowDown);
     harness.run();
-    assert_eq!(harness.state().sidebar_filter, "");
+    assert_eq!(
+        active_tool(&harness),
+        Some(crate::registry::step_tool(Some(first), 1))
+    );
+    harness.key_press_modifiers(shortcut, Key::ArrowUp);
+    harness.run();
+    assert_eq!(active_tool(&harness), Some(first));
 }
 
 #[test]

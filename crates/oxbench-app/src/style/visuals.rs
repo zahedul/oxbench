@@ -5,8 +5,8 @@ use eframe::egui::{
 use super::fonts::semibold_family;
 use super::palette::{DARK, LIGHT, Palette};
 
-const WIDGET_RADIUS: u8 = 7;
-const WINDOW_RADIUS: u8 = 12;
+const WIDGET_RADIUS: u8 = 6;
+const WINDOW_RADIUS: u8 = 10;
 
 pub fn apply_visuals(ctx: &egui::Context) {
     ctx.set_visuals_of(Theme::Dark, build_visuals(&DARK, Visuals::dark()));
@@ -15,24 +15,24 @@ pub fn apply_visuals(ctx: &egui::Context) {
         style.text_styles = [
             (
                 TextStyle::Small,
-                FontId::new(12.0, FontFamily::Proportional),
+                FontId::new(11.5, FontFamily::Proportional),
             ),
-            (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
+            (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
             (
                 TextStyle::Button,
-                FontId::new(14.0, FontFamily::Proportional),
+                FontId::new(13.5, FontFamily::Proportional),
             ),
-            (TextStyle::Heading, FontId::new(20.0, semibold_family())),
+            (TextStyle::Heading, FontId::new(17.0, semibold_family())),
             (
                 TextStyle::Monospace,
-                FontId::new(13.5, FontFamily::Monospace),
+                FontId::new(12.5, FontFamily::Monospace),
             ),
         ]
         .into();
         let spacing = &mut style.spacing;
-        spacing.item_spacing = egui::vec2(8.0, 6.0);
-        spacing.button_padding = egui::vec2(10.0, 5.0);
-        spacing.interact_size.y = 28.0;
+        spacing.item_spacing = egui::vec2(8.0, 5.0);
+        spacing.button_padding = egui::vec2(9.0, 4.0);
+        spacing.interact_size.y = 26.0;
         spacing.menu_margin = Margin::same(6);
         spacing.indent = 16.0;
         spacing.icon_spacing = 6.0;
@@ -43,7 +43,7 @@ fn build_visuals(palette: &Palette, base: Visuals) -> Visuals {
     let mut visuals = base;
     let radius = CornerRadius::same(WIDGET_RADIUS);
 
-    visuals.panel_fill = palette.canvas;
+    visuals.panel_fill = palette.background;
     visuals.window_fill = palette.background;
     visuals.window_stroke = Stroke::new(1.0, palette.border_strong);
     visuals.window_corner_radius = CornerRadius::same(WINDOW_RADIUS);

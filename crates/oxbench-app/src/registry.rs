@@ -247,6 +247,26 @@ impl ToolId {
     }
 }
 
+/// Every tool in the order the sidebar lists them: by category, then registry order.
+pub fn tools_in_sidebar_order() -> impl Iterator<Item = ToolId> {
+    Category::ALL
+        .into_iter()
+        .flat_map(list_tools_in)
+        .map(|tool| tool.id)
+}
+
+/// The tool `step` places after `current` in sidebar order, wrapping at either end. From the
+/// home screen, a forward step gives the first tool and a backward one the last.
+pub fn step_tool(current: Option<ToolId>, step: isize) -> ToolId {
+    let order: Vec<ToolId> = tools_in_sidebar_order().collect();
+    let count = order.len().cast_signed();
+    let position = current
+        .and_then(|id| order.iter().position(|tool| *tool == id))
+        .map_or(if step > 0 { -1 } else { 0 }, usize::cast_signed);
+    let index = (position + step).rem_euclid(count).cast_unsigned();
+    order[index]
+}
+
 pub fn list_tools_in(category: Category) -> impl Iterator<Item = ToolMeta> {
     ToolId::ALL
         .into_iter()
@@ -335,6 +355,16 @@ mod tests {
         assert_eq!(search_tools("SHA256")[0].id, ToolId::HashGenerator);
         assert_eq!(search_tools("subnet")[0].id, ToolId::CidrCalculator);
         assert_eq!(search_tools("jwt")[0].id, ToolId::JwtDecoder);
+    }
+
+    #[test]
+    fn stepping_moves_through_the_sidebar_order_and_wraps() {
+        let order: Vec<ToolId> = tools_in_sidebar_order().collect();
+        assert_eq!(step_tool(None, 1), order[0]);
+        assert_eq!(step_tool(None, -1), order[order.len() - 1]);
+        assert_eq!(step_tool(Some(order[0]), 1), order[1]);
+        assert_eq!(step_tool(Some(order[0]), -1), order[order.len() - 1]);
+        assert_eq!(step_tool(Some(order[order.len() - 1]), 1), order[0]);
     }
 
     #[test]

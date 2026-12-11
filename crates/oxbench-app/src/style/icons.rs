@@ -48,4 +48,3 @@ pub const SHIELD_CHECK: &str = "\u{E40C}";
 pub const STAR: &str = "\u{E46A}";
 pub const SUN: &str = "\u{E472}";
 pub const WARNING_CIRCLE: &str = "\u{E4E2}";
-pub const X: &str = "\u{E4F6}";
