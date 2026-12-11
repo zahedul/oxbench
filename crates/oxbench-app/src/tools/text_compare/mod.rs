@@ -16,6 +16,7 @@ use oxbench_core::diff::{
 
 use crate::style::icons;
 use crate::style::palette::Palette;
+use crate::tasks::JobSlot;
 use crate::tool::Tool;
 use crate::widgets::code_editor::show_code_editor;
 use crate::widgets::copy_button::show_copy_button;
@@ -59,6 +60,10 @@ file = "/var/log/app.log"
 const INPUT_HEIGHT_SHARE: f32 = 0.34;
 const MIN_INPUT_HEIGHT: f32 = 110.0;
 const MAX_INPUT_HEIGHT: f32 = 320.0;
+/// Larger inputs are compared on a background thread, since a diff of them can take seconds.
+/// Smaller ones are compared at once, so their result never flickers.
+const BACKGROUND_DIFF_BYTES: usize = 64 * 1024;
+const DIFF_STOPPED_MESSAGE: &str = "Comparing stopped unexpectedly.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Layout {
@@ -154,6 +159,9 @@ pub struct TextCompare {
     layout: Layout,
     should_fold_unchanged: bool,
     result: Option<DiffResult>,
+    diff_job: JobSlot<DiffResult>,
+    /// The inputs the background job is comparing.
+    pending_inputs: Option<DiffInputs>,
     file_error: Option<String>,
     /// Where each input sat last frame, so a dropped file lands on the pane under the pointer.
     pane_rects: [Option<egui::Rect>; 2],
@@ -168,6 +176,8 @@ impl Default for TextCompare {
             layout: Layout::default(),
             should_fold_unchanged: true,
             result: None,
+            diff_job: JobSlot::default(),
+            pending_inputs: None,
             file_error: None,
             pane_rects: [None; 2],
         }
@@ -189,18 +199,24 @@ impl TextCompare {
         }
     }
 
-    fn is_result_fresh(&self) -> bool {
-        self.result.as_ref().is_some_and(|result| {
-            let inputs = &result.inputs;
-            inputs.original == self.original.text
-                && inputs.changed == self.changed.text
-                && inputs.options == self.options
-                && inputs.should_fold_unchanged == self.should_fold_unchanged
-        })
+    fn holds_current_inputs(&self, inputs: &DiffInputs) -> bool {
+        inputs.original == self.original.text
+            && inputs.changed == self.changed.text
+            && inputs.options == self.options
+            && inputs.should_fold_unchanged == self.should_fold_unchanged
     }
 
-    fn refresh_result(&mut self) {
-        if self.is_result_fresh() {
+    fn refresh_result(&mut self, ctx: &egui::Context) {
+        self.take_finished_diff();
+        let is_result_fresh = self
+            .result
+            .as_ref()
+            .is_some_and(|result| self.holds_current_inputs(&result.inputs));
+        let is_diff_pending = self
+            .pending_inputs
+            .as_ref()
+            .is_some_and(|inputs| self.holds_current_inputs(inputs));
+        if is_result_fresh || is_diff_pending {
             return;
         }
         let inputs = DiffInputs {
@@ -209,13 +225,36 @@ impl TextCompare {
             options: self.options,
             should_fold_unchanged: self.should_fold_unchanged,
         };
-        let patch_names = [Pane::Original, Pane::Changed].map(|pane| {
+        let patch_names = self.patch_names();
+        if inputs.original.len() + inputs.changed.len() < BACKGROUND_DIFF_BYTES {
+            self.diff_job = JobSlot::Idle;
+            self.pending_inputs = None;
+            self.result = Some(compute_result(inputs, &patch_names));
+            return;
+        }
+        self.pending_inputs = Some(inputs.clone());
+        self.diff_job
+            .start(ctx, move || compute_result(inputs, &patch_names));
+    }
+
+    fn take_finished_diff(&mut self) {
+        self.diff_job.poll();
+        if !matches!(self.diff_job, JobSlot::Finished(_)) {
+            return;
+        }
+        if let JobSlot::Finished(result) = std::mem::take(&mut self.diff_job) {
+            self.result = Some(result);
+            self.pending_inputs = None;
+        }
+    }
+
+    fn patch_names(&self) -> [String; 2] {
+        [Pane::Original, Pane::Changed].map(|pane| {
             self.input(pane)
                 .file_name
                 .clone()
                 .unwrap_or_else(|| pane.default_file_name().to_owned())
-        });
-        self.result = Some(compute_result(inputs, &patch_names));
+        })
     }
 
     fn load_file(&mut self, pane: Pane, path: &Path) {
@@ -383,7 +422,15 @@ impl TextCompare {
     }
 
     fn show_differences(&mut self, ui: &mut egui::Ui) {
+        let is_comparing = self.diff_job.is_running();
+        let has_diff_stopped = matches!(self.diff_job, JobSlot::Lost);
         let Some(result) = &self.result else {
+            if is_comparing {
+                show_comparing(ui);
+            }
+            if has_diff_stopped {
+                show_status(ui, StatusTone::Error, DIFF_STOPPED_MESSAGE);
+            }
             return;
         };
         let stats = result.comparison.stats;
@@ -395,9 +442,16 @@ impl TextCompare {
             show_copy_button(ui, "Copy patch", &result.patch)
                 .on_hover_text("Copy the differences as a unified diff");
             show_summary(ui, stats);
+            if is_comparing {
+                ui.spinner().on_hover_text("Comparing the latest edits…");
+            }
         });
         if let Some(error) = &self.file_error {
             show_status(ui, StatusTone::Error, error);
+            ui.add_space(4.0);
+        }
+        if has_diff_stopped {
+            show_status(ui, StatusTone::Error, DIFF_STOPPED_MESSAGE);
             ui.add_space(4.0);
         }
         if !has_input {
@@ -438,7 +492,7 @@ impl Tool for TextCompare {
         self.show_header(ui);
         self.show_inputs(ui);
         self.show_toolbar(ui);
-        self.refresh_result();
+        self.refresh_result(ui.ctx());
         self.show_differences(ui);
     }
 }
@@ -470,6 +524,13 @@ fn compute_result(inputs: DiffInputs, patch_names: &[String; 2]) -> DiffResult {
         patch,
         geometry,
     }
+}
+
+fn show_comparing(ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.weak("Comparing…");
+    });
 }
 
 fn show_summary(ui: &mut egui::Ui, stats: DiffStats) {

@@ -6,6 +6,7 @@ use egui_kittest::kittest::Queryable;
 
 use super::{Pane, TextCompare, sample_input};
 use crate::style::install_style;
+use crate::tasks::step_until;
 use crate::tool::Tool;
 
 fn open_compare() -> Harness<'static, TextCompare> {
@@ -159,4 +160,21 @@ fn a_dropped_file_goes_to_the_pane_under_the_pointer_or_the_empty_one() {
     assert_eq!(compare.choose_drop_target(None), Pane::Original);
     compare.original = sample_input("filled");
     assert_eq!(compare.choose_drop_target(None), Pane::Changed);
+}
+
+#[test]
+fn compares_large_texts_in_the_background() {
+    let mut harness = open_compare();
+    let original = numbered_lines(20_000);
+    let changed = original.replacen("line 10000\n", "line ten thousand\n", 1);
+    {
+        let compare = harness.state_mut();
+        compare.original = sample_input(&original);
+        compare.changed = sample_input(&changed);
+    }
+    harness.step();
+    assert!(harness.state().diff_job.is_running());
+    step_until(&mut harness, |compare| !compare.diff_job.is_running());
+    harness.get_by_label("1 changed");
+    assert!(harness.state().pending_inputs.is_none());
 }
