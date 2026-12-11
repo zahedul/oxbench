@@ -34,7 +34,7 @@ fn generated(harness: &Harness<'static, RandomStringGenerator>) -> Vec<String> {
 fn starts_with_a_nano_id() {
     let harness = open_generator();
     let strings = generated(&harness);
-    assert_eq!(strings.len(), 1);
+    assert_eq!(strings.len(), 5);
     assert_eq!(strings[0].chars().count(), 21);
     harness.get_by_label("Characters");
     harness.get_by_label("About 126 bits of randomness each: enough for secrets and API keys.");
@@ -44,7 +44,7 @@ fn starts_with_a_nano_id() {
 fn regenerate_makes_a_new_string() {
     let mut harness = open_generator();
     let first = generated(&harness);
-    harness.get_by_label_contains("Regenerate").click();
+    harness.get_by_label("Generate").click();
     harness.run();
     assert_ne!(generated(&harness), first);
 }
@@ -88,4 +88,14 @@ fn describes_how_strong_the_strings_are() {
     assert!(describe_entropy(20.0).contains("guessable"));
     assert!(describe_entropy(80.0).contains("fine for IDs"));
     assert!(describe_entropy(128.0).contains("secrets and API keys"));
+}
+
+#[test]
+fn a_chip_switches_the_format_and_its_length() {
+    let mut harness = open_generator();
+    harness.get_by_label("Hex").click();
+    harness.run();
+    assert_eq!(harness.state().format, RandomFormat::Hex);
+    assert_eq!(harness.state().length, RandomFormat::Hex.default_length());
+    harness.get_by_label("Copy string 1");
 }
