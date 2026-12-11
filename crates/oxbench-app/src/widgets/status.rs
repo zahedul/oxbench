@@ -26,6 +26,7 @@ pub fn show_status(ui: &mut egui::Ui, tone: StatusTone, text: &str) {
         if let Some(icon) = icon {
             ui.label(icon_text(icon).size(15.0).color(color));
         }
-        ui.colored_label(color, text);
+        // Wraps rather than widening the pane, which would push its neighbours off-screen.
+        ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
     });
 }
