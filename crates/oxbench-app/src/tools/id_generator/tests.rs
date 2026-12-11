@@ -34,10 +34,13 @@ fn generated_ids(harness: &Harness<'static, IdGenerator>) -> Vec<String> {
 }
 
 #[test]
-fn starts_with_one_v4_uuid() {
+fn starts_with_five_v4_uuids() {
     let harness = open_generator();
     let ids = generated_ids(&harness);
-    assert_eq!(ids.len(), 1);
+    assert_eq!(ids.len(), 5);
+    harness.get_by_label("5 identifiers");
+    harness.get_by_label("Copy ID 5");
+    harness.get_by_label("UUID version 4 · random");
     assert_eq!(ids[0].len(), 36);
     assert_eq!(&ids[0][14..15], "4");
 }
@@ -46,7 +49,7 @@ fn starts_with_one_v4_uuid() {
 fn regenerate_makes_a_new_id() {
     let mut harness = open_generator();
     let first = generated_ids(&harness);
-    harness.get_by_label_contains("Regenerate").click();
+    harness.get_by_label("Generate").click();
     harness.run();
     assert_ne!(generated_ids(&harness), first);
 }
@@ -78,8 +81,8 @@ fn name_based_ids_follow_the_inputs() {
     harness.run();
     harness.get_by_label("Name");
     harness.get_by_label("The same namespace and name always give the same UUID.");
-    assert!(harness.query_by_label_contains("Regenerate").is_none());
-    assert!(harness.query_by_label("How many").is_none());
+    assert!(harness.query_by_label("Generate").is_none());
+    assert!(harness.query_by_label("Count").is_none());
     "python.org".clone_into(&mut harness.state_mut().name);
     harness.run();
     assert_eq!(
@@ -111,7 +114,7 @@ fn switching_to_ulid_uses_uppercase() {
     let ids = generated_ids(&harness);
     assert_eq!(ids[0].len(), 26);
     assert_eq!(ids[0], ids[0].to_uppercase());
-    assert!(harness.query_by_label("Hyphens").is_none());
+    assert!(harness.query_by_label("Remove hyphens").is_none());
 }
 
 #[test]

@@ -1,7 +1,5 @@
 //! Labelled option rows for generator settings: labels in one column, controls in the next.
 
-use std::ops::RangeInclusive;
-
 use eframe::egui;
 
 use crate::style::fonts::semibold_family;
@@ -43,22 +41,6 @@ pub fn show_choice_row<T: Copy + PartialEq>(
     let _ = combo.response.labelled_by(label_response.id);
     ui.end_row();
     *current != before
-}
-
-/// A number field row for values that are usually typed, such as how many to generate.
-pub fn show_number_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut usize,
-    range: RangeInclusive<usize>,
-) -> bool {
-    let label_response = show_row_label(ui, label);
-    let changed = ui
-        .add(egui::DragValue::new(value).range(range).speed(1.0))
-        .labelled_by(label_response.id)
-        .changed();
-    ui.end_row();
-    changed
 }
 
 /// A row of checkboxes under one label. Returns whether any changed.

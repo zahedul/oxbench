@@ -11,12 +11,12 @@ use oxbench_core::random_string::{
 };
 
 use crate::cached::Cached;
-use crate::style::fonts::{Weight, mono_font};
 use crate::style::palette::Palette;
 use crate::tool::Tool;
 use crate::widgets::card::card_frame;
 use crate::widgets::chip::{show_chip, show_switch};
-use crate::widgets::copy_button::{show_copy_button, show_copy_text_button};
+use crate::widgets::copy_button::show_copy_button;
+use crate::widgets::copy_rows::show_copy_rows;
 use crate::widgets::form::show_row_label;
 use crate::widgets::icon_button::primary_button;
 use crate::widgets::pill::{PillTone, show_tone_pill};
@@ -30,7 +30,6 @@ const OPTIONS_SHARE: f32 = 0.42;
 const MIN_OPTIONS_WIDTH: f32 = 300.0;
 const FIELD_HEIGHT: f32 = 40.0;
 const GENERATE_HEIGHT: f32 = 40.0;
-const ROW_HEIGHT: f32 = 52.0;
 /// The card's title, Copy all button and note, so the rows can fill the rest.
 const LIST_CHROME_HEIGHT: f32 = 150.0;
 const MIN_LIST_HEIGHT: f32 = 160.0;
@@ -203,7 +202,9 @@ impl RandomStringGenerator {
             ui.add_space(8.0);
             match self.generated.as_ref().map(|cached| &cached.value) {
                 Some(Ok(strings)) => {
-                    ui.scope(|ui| show_string_rows(ui, strings, max_list_height));
+                    ui.scope(|ui| {
+                        show_copy_rows(ui, "random_rows", strings, "Copy string", max_list_height);
+                    });
                 }
                 Some(Err(error)) => show_status(ui, StatusTone::Error, &error.to_string()),
                 None => {}
@@ -242,52 +243,6 @@ impl Tool for RandomStringGenerator {
             });
         });
     }
-}
-
-/// One row per string with its own Copy button; only the rows in view are laid out.
-fn show_string_rows(ui: &mut egui::Ui, strings: &[String], max_height: f32) {
-    let palette = Palette::of(ui);
-    // `show_rows` adds this spacing to every row's height, and the rows sit flush.
-    ui.spacing_mut().item_spacing.y = 0.0;
-    egui::ScrollArea::vertical()
-        .id_salt("random_rows")
-        .max_height(max_height)
-        .auto_shrink([false, true])
-        .show_rows(ui, ROW_HEIGHT, strings.len(), |ui, range| {
-            for (index, value) in strings
-                .iter()
-                .enumerate()
-                .skip(range.start)
-                .take(range.len())
-            {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), ROW_HEIGHT),
-                    egui::Sense::hover(),
-                );
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.top(),
-                    egui::Stroke::new(1.0, palette.divider),
-                );
-                let mut row = ui.new_child(
-                    egui::UiBuilder::new()
-                        .id_salt(("random_row", index))
-                        .max_rect(rect)
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
-                );
-                show_copy_text_button(&mut row, &format!("Copy string {}", index + 1), value);
-                row.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(value)
-                                .font(mono_font(15.0, Weight::Medium))
-                                .color(palette.text),
-                        )
-                        .truncate(),
-                    );
-                });
-            }
-        });
 }
 
 /// A labelled number field as wide as the card.
