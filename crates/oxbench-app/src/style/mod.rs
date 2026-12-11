@@ -1,7 +1,9 @@
 //! Oxbench's look: fonts, icons, colour palette and widget styling, defined once.
 
+pub mod backdrop;
 pub mod fonts;
 pub mod icons;
+pub mod paint;
 pub mod palette;
 mod visuals;
 pub mod window;

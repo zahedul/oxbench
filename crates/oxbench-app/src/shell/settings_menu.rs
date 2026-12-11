@@ -1,4 +1,4 @@
-//! The gear button in the toolbar and its menu of desktop and update preferences.
+//! The gear button in the page header and its menu of desktop and update preferences.
 
 use eframe::egui::{self, PopupCloseBehavior, RectAlign};
 
@@ -10,7 +10,7 @@ use crate::style::fonts::semibold_family;
 use crate::style::icons;
 use crate::style::palette::Palette;
 use crate::update_check::{CURRENT_VERSION, UpdateChecker, UpdateStatus};
-use crate::widgets::icon_button::{icon_label_button, show_icon_button};
+use crate::widgets::icon_button::{icon_label_button, show_framed_icon_button};
 use crate::widgets::status::{StatusTone, show_status};
 
 const MENU_WIDTH: f32 = 320.0;
@@ -32,7 +32,7 @@ pub fn show_settings_button(
     view: &SettingsView<'_>,
     actions: &mut Vec<ShellAction>,
 ) {
-    let response = show_icon_button(ui, icons::GEAR_SIX, "Settings");
+    let response = show_framed_icon_button(ui, icons::GEAR_SIX, "Settings", false);
     egui::Popup::menu(&response)
         .align(RectAlign::BOTTOM_END)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)

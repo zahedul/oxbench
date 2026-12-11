@@ -14,6 +14,14 @@ pub enum SidebarSection {
     Category(Category),
 }
 
+/// How the home screen lays out its tools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HomeLayout {
+    #[default]
+    Grid,
+    List,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
@@ -25,6 +33,7 @@ pub struct Workspace {
     pub recent: Vec<ToolId>,
     /// Sidebar sections folded shut.
     pub collapsed_sections: Vec<SidebarSection>,
+    pub home_layout: HomeLayout,
 }
 
 impl Workspace {
@@ -58,6 +67,8 @@ impl Workspace {
     pub fn normalize(&mut self) {
         dedupe_in_place(&mut self.favorites);
         dedupe_in_place(&mut self.recent);
+        // Older saves had more categories, which now load as one and may repeat.
+        dedupe_in_place(&mut self.collapsed_sections);
         self.favorites.truncate(MAX_FAVORITES);
         self.recent.truncate(MAX_RECENT);
     }
@@ -81,11 +92,11 @@ impl Workspace {
     }
 }
 
-fn dedupe_in_place(ids: &mut Vec<ToolId>) {
-    let mut seen = Vec::with_capacity(ids.len());
-    ids.retain(|id| {
-        let is_new = !seen.contains(id);
-        seen.push(*id);
+fn dedupe_in_place<T: Copy + PartialEq>(items: &mut Vec<T>) {
+    let mut seen = Vec::with_capacity(items.len());
+    items.retain(|item| {
+        let is_new = !seen.contains(item);
+        seen.push(*item);
         is_new
     });
 }
@@ -126,7 +137,7 @@ mod tests {
     fn recent_tools_are_capped() {
         let workspace = workspace_after_opening(&ToolId::ALL);
         assert_eq!(workspace.recent.len(), MAX_RECENT);
-        assert_eq!(workspace.recent[0], ToolId::KeyPair);
+        assert_eq!(workspace.recent[0], ToolId::ALL[ToolId::ALL.len() - 1]);
     }
 
     #[test]
@@ -144,7 +155,7 @@ mod tests {
         for id in ToolId::ALL.into_iter().take(MAX_FAVORITES) {
             assert!(workspace.toggle_favorite(id));
         }
-        assert!(!workspace.toggle_favorite(ToolId::KeyPair));
+        assert!(!workspace.toggle_favorite(ToolId::ALL[MAX_FAVORITES]));
         assert_eq!(workspace.favorites.len(), MAX_FAVORITES);
     }
 
@@ -165,10 +176,18 @@ mod tests {
             active_tool: None,
             favorites: vec![Bcrypt, Bcrypt],
             recent: vec![JsonViewer, JsonViewer],
-            collapsed_sections: vec![],
+            collapsed_sections: vec![
+                SidebarSection::Category(Category::Data),
+                SidebarSection::Category(Category::Data),
+            ],
+            home_layout: HomeLayout::List,
         };
         workspace.normalize();
         assert_eq!(workspace.favorites, [Bcrypt]);
         assert_eq!(workspace.recent, [JsonViewer]);
+        assert_eq!(
+            workspace.collapsed_sections,
+            [SidebarSection::Category(Category::Data)]
+        );
     }
 }

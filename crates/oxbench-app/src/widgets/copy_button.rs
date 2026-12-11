@@ -3,7 +3,7 @@ use std::time::Duration;
 use eframe::egui;
 
 use crate::style::icons;
-use crate::widgets::icon_button::{icon_label_button, show_icon_button};
+use crate::widgets::icon_button::{icon_label_button, show_icon_button, show_small_button};
 
 const FEEDBACK_SECONDS: f64 = 1.5;
 
@@ -29,6 +29,20 @@ pub fn show_copy_icon_button(ui: &mut egui::Ui, label: &str, text: &str) -> egui
         icons::COPY
     };
     let response = show_icon_button(ui, icon, label);
+    feedback.handle_click(ui, &response, text);
+    response
+}
+
+/// A small framed "Copy" button for rows of values. It reads "Copy" but is named `label` for
+/// screen readers, such as "Copy UTC".
+pub fn show_copy_text_button(ui: &mut egui::Ui, label: &str, text: &str) -> egui::Response {
+    let feedback = CopyFeedback::read(ui, "copy_text_button", label);
+    let caption = if feedback.is_showing {
+        "Copied"
+    } else {
+        "Copy"
+    };
+    let response = show_small_button(ui, caption, label, !text.is_empty());
     feedback.handle_click(ui, &response, text);
     response
 }

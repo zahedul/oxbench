@@ -3859,6 +3859,7 @@ dependencies = [
  "rfd",
  "semver",
  "serde",
+ "serde_json",
  "tray-icon",
  "ureq",
 ]

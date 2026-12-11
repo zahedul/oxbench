@@ -91,6 +91,7 @@ Bundled fonts in `assets/fonts/`, each with its licence file:
 
 - [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1)
 - [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1)
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL Open Font License 1.1)
 - [Phosphor Icons](https://phosphoricons.com/) (MIT)
 
 The app icon in `assets/icons/` is drawn from Phosphor's `code` glyph.

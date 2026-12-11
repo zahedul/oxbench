@@ -1,31 +1,30 @@
 use eframe::egui::{self, Align2, FontId, Role, Sense, WidgetInfo};
 
-use crate::style::fonts::{icon_font, semibold_family};
-use crate::style::icons::{self, icon_text};
+use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
+use crate::style::icons;
 use crate::style::palette::Palette;
+use crate::widgets::glyph_tile::{TileSize, TileTone, paint_glyph_tile};
 
-const ROW_HEIGHT: f32 = 26.0;
-const ROW_RADIUS: u8 = 5;
-const ICON_X: f32 = 8.0;
-const LABEL_X: f32 = 30.0;
+const ROW_HEIGHT: f32 = 32.0;
+const ROW_RADIUS: u8 = 8;
+const ROW_PADDING_X: f32 = 8.0;
+const LABEL_GAP: f32 = 10.0;
 const HINT_RIGHT_PAD: f32 = 8.0;
-const SECTION_HEIGHT: f32 = 22.0;
-const SECTION_GAP: f32 = 8.0;
-/// Section titles line up with the row icons below them.
-const SECTION_TITLE_X: f32 = ICON_X;
-const SECTION_INDENT: f32 = 2.0;
+const GROUP_LABEL_HEIGHT: f32 = 27.0;
+const GROUP_LABEL_X: f32 = 10.0;
+const GROUP_LABEL_BOTTOM_PAD: f32 = 5.0;
 
-/// What a sidebar row shows: an icon, a label, and an optional hint.
+/// What a sidebar row shows: a glyph tile, a label, and an optional hint.
 #[derive(Clone, Copy)]
 pub struct NavItem<'a> {
-    pub icon: &'a str,
+    pub glyph: &'a str,
     pub label: &'a str,
     pub is_active: bool,
     /// Shown at the right edge on hover, such as a keyboard shortcut.
     pub hint: Option<&'a str>,
 }
 
-/// A compact, full-width sidebar row with a subtle tint when hovered or selected.
+/// A full-width sidebar row. The selected row is tinted with the accent and its tile turns solid.
 pub fn show_nav_row(ui: &mut egui::Ui, item: NavItem<'_>) -> egui::Response {
     let palette = Palette::of(ui);
     let (rect, response) =
@@ -36,30 +35,37 @@ pub fn show_nav_row(ui: &mut egui::Ui, item: NavItem<'_>) -> egui::Response {
     }
     let painter = ui.painter();
     let fill = if item.is_active {
-        palette.sidebar_selected
+        palette.accent_soft
     } else if response.hovered() {
-        palette.sidebar_hover
+        palette.hover_tint
     } else {
         egui::Color32::TRANSPARENT
     };
     painter.rect_filled(rect, ROW_RADIUS, fill);
-    let (icon_color, label_color) = if item.is_active {
-        (palette.accent, palette.text_strong)
+    let tile_side = TileSize::Small.side();
+    let tile = egui::Rect::from_min_size(
+        egui::pos2(
+            rect.left() + ROW_PADDING_X,
+            rect.center().y - tile_side / 2.0,
+        ),
+        egui::vec2(tile_side, tile_side),
+    );
+    let tone = if item.is_active {
+        TileTone::Solid
     } else {
-        (palette.text_weak, palette.text)
+        TileTone::Quiet
+    };
+    paint_glyph_tile(painter, tile, item.glyph, TileSize::Small, tone, &palette);
+    let (label_color, weight) = if item.is_active {
+        (palette.accent_text, Weight::Semibold)
+    } else {
+        (palette.nav_text, Weight::Medium)
     };
     painter.text(
-        rect.left_center() + egui::vec2(ICON_X, 0.0),
-        Align2::LEFT_CENTER,
-        item.icon,
-        icon_font(14.0),
-        icon_color,
-    );
-    painter.text(
-        rect.left_center() + egui::vec2(LABEL_X, 0.0),
+        egui::pos2(tile.right() + LABEL_GAP, rect.center().y),
         Align2::LEFT_CENTER,
         item.label,
-        FontId::proportional(13.0),
+        text_font(13.5, weight),
         label_color,
     );
     if let Some(hint) = item.hint.filter(|_| response.hovered()) {
@@ -67,33 +73,42 @@ pub fn show_nav_row(ui: &mut egui::Ui, item: NavItem<'_>) -> egui::Response {
             rect.right_center() - egui::vec2(HINT_RIGHT_PAD, 0.0),
             Align2::RIGHT_CENTER,
             hint,
-            FontId::proportional(11.5),
-            palette.text_weak,
+            mono_font(11.0, Weight::Medium),
+            palette.text_faint,
         );
     }
     response
 }
 
-/// A section title that folds its rows away when clicked. Its chevron appears on hover, as in
-/// Finder's sidebar.
+/// A plain group label, for groups that do not fold.
+pub fn show_group_label(ui: &mut egui::Ui, title: &str) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), GROUP_LABEL_HEIGHT),
+        Sense::hover(),
+    );
+    let palette = Palette::of(ui);
+    paint_group_label(ui, rect, title, palette.text_faint);
+}
+
+/// A group label that folds its rows away when clicked. A chevron appears on hover or while
+/// folded, as in Finder's sidebar.
 pub fn show_collapsible_section(
     ui: &mut egui::Ui,
     title: &str,
     is_collapsed: bool,
 ) -> egui::Response {
     let palette = Palette::of(ui);
-    ui.add_space(SECTION_GAP);
     let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), SECTION_HEIGHT),
+        egui::vec2(ui.available_width(), GROUP_LABEL_HEIGHT),
         Sense::click(),
     );
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, !is_collapsed, title));
-    let title_color = if response.hovered() {
-        palette.text
-    } else {
+    let color = if response.hovered() {
         palette.text_weak
+    } else {
+        palette.text_faint
     };
-    paint_section_title(ui, rect, title, title_color);
+    let label_center_y = paint_group_label(ui, rect, title, color);
     if response.hovered() || is_collapsed {
         let chevron = if is_collapsed {
             icons::CARET_RIGHT
@@ -101,42 +116,44 @@ pub fn show_collapsible_section(
             icons::CARET_DOWN
         };
         ui.painter_at(rect).text(
-            rect.right_center() - egui::vec2(HINT_RIGHT_PAD, 0.0),
+            egui::pos2(rect.right() - HINT_RIGHT_PAD, label_center_y),
             Align2::RIGHT_CENTER,
             chevron,
             icon_font(10.0),
-            palette.text_weak,
+            palette.text_faint,
         );
     }
     response
 }
 
-fn paint_section_title(ui: &egui::Ui, rect: egui::Rect, title: &str, color: egui::Color32) {
-    ui.painter_at(rect).text(
-        rect.left_center() + egui::vec2(SECTION_TITLE_X, 0.0),
-        Align2::LEFT_CENTER,
-        title,
-        FontId::new(11.0, semibold_family()),
-        color,
+/// Light: small uppercase Inter. Dark: spaced-out uppercase monospace. Returns the label's
+/// vertical centre.
+fn paint_group_label(ui: &egui::Ui, rect: egui::Rect, title: &str, color: egui::Color32) -> f32 {
+    let palette = Palette::of(ui);
+    let (font, letter_spacing) = group_label_style(&palette);
+    let mut job = egui::text::LayoutJob::single_section(
+        title.to_uppercase(),
+        egui::TextFormat {
+            font_id: font,
+            color,
+            extra_letter_spacing: letter_spacing,
+            ..Default::default()
+        },
     );
+    job.wrap.max_rows = 1;
+    let galley = ui.painter().layout_job(job);
+    // The label sits low in its row, close to the rows it names.
+    let top = rect.bottom() - GROUP_LABEL_BOTTOM_PAD - galley.size().y;
+    let center_y = top + galley.size().y / 2.0;
+    ui.painter_at(rect)
+        .galley(egui::pos2(rect.left() + GROUP_LABEL_X, top), galley, color);
+    center_y
 }
 
-/// Small label that starts a group of content, with an optional leading icon.
-pub fn show_section_label(ui: &mut egui::Ui, icon: Option<&str>, text: &str) {
-    let palette = Palette::of(ui);
-    ui.add_space(14.0);
-    ui.horizontal(|ui| {
-        ui.add_space(SECTION_INDENT);
-        ui.spacing_mut().item_spacing.x = 5.0;
-        if let Some(icon) = icon {
-            ui.label(icon_text(icon).size(11.5).color(palette.text_weak));
-        }
-        ui.label(
-            egui::RichText::new(text)
-                .family(semibold_family())
-                .size(11.5)
-                .color(palette.text_weak),
-        );
-    });
-    ui.add_space(4.0);
+fn group_label_style(palette: &Palette) -> (FontId, f32) {
+    if palette.is_dark {
+        (mono_font(10.5, Weight::Semibold), 10.5 * 0.14)
+    } else {
+        (text_font(11.0, Weight::Semibold), 11.0 * 0.06)
+    }
 }

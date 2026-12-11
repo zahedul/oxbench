@@ -26,12 +26,11 @@ pub enum ToolId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Category {
+    /// Earlier versions split these tools into four groups; their saved names still load.
+    #[serde(alias = "Time", alias = "Text", alias = "Network")]
     Data,
-    Time,
     Security,
     Generators,
-    Text,
-    Network,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +38,8 @@ pub struct ToolMeta {
     pub id: ToolId,
     pub name: &'static str,
     pub icon: &'static str,
+    /// A short monospace mark, such as `{ }` or `JWT`, shown on the tool's tile.
+    pub glyph: &'static str,
     pub category: Category,
     pub summary: &'static str,
     /// Extra lowercase search terms, so "sha" finds the Hash Generator.
@@ -46,42 +47,33 @@ pub struct ToolMeta {
 }
 
 impl Category {
-    pub const ALL: [Category; 6] = [
-        Category::Data,
-        Category::Time,
-        Category::Security,
-        Category::Generators,
-        Category::Text,
-        Category::Network,
-    ];
+    pub const ALL: [Category; 3] = [Category::Data, Category::Security, Category::Generators];
 
     pub const fn label(self) -> &'static str {
         match self {
-            Category::Data => "Data & JSON",
-            Category::Time => "Time",
+            Category::Data => "Data & network",
             Category::Security => "Security",
             Category::Generators => "Generators",
-            Category::Text => "Text",
-            Category::Network => "Network",
         }
     }
 }
 
 impl ToolId {
+    /// In the order the home screen lists them.
     pub const ALL: [ToolId; 13] = [
         ToolId::JsonViewer,
         ToolId::EpochConverter,
         ToolId::JwtDecoder,
         ToolId::HashGenerator,
-        ToolId::IdGenerator,
-        ToolId::RandomString,
         ToolId::PasswordGenerator,
         ToolId::Bcrypt,
-        ToolId::TextCompare,
-        ToolId::CidrCalculator,
+        ToolId::KeyPair,
+        ToolId::IdGenerator,
+        ToolId::RandomString,
         ToolId::QrGenerator,
         ToolId::LoremIpsum,
-        ToolId::KeyPair,
+        ToolId::TextCompare,
+        ToolId::CidrCalculator,
     ];
 
     #[allow(
@@ -101,7 +93,7 @@ impl ToolId {
             ),
             ToolId::EpochConverter => (
                 "Epoch Converter",
-                Category::Time,
+                Category::Data,
                 "Convert Unix timestamps to dates and back",
                 &[
                     "epoch",
@@ -155,7 +147,7 @@ impl ToolId {
             ),
             ToolId::TextCompare => (
                 "Text Compare",
-                Category::Text,
+                Category::Data,
                 "Compare two texts side by side or as a unified diff",
                 &[
                     "diff",
@@ -169,7 +161,7 @@ impl ToolId {
             ),
             ToolId::CidrCalculator => (
                 "IP / CIDR Calculator",
-                Category::Network,
+                Category::Data,
                 "Subnets, masks, host ranges, split and merge",
                 &[
                     "ip",
@@ -220,6 +212,7 @@ impl ToolId {
             id: self,
             name,
             icon: self.icon(),
+            glyph: self.glyph(),
             category,
             summary,
             keywords,
@@ -228,6 +221,24 @@ impl ToolId {
 }
 
 impl ToolId {
+    const fn glyph(self) -> &'static str {
+        match self {
+            ToolId::JsonViewer => "{ }",
+            ToolId::EpochConverter => "T0",
+            ToolId::JwtDecoder => "JWT",
+            ToolId::HashGenerator => "#",
+            ToolId::PasswordGenerator => "\u{2022}\u{2022}",
+            ToolId::Bcrypt => "$2",
+            ToolId::KeyPair => "RSA",
+            ToolId::IdGenerator => "ID",
+            ToolId::RandomString => "x7",
+            ToolId::QrGenerator => "QR",
+            ToolId::LoremIpsum => "\u{b6}",
+            ToolId::TextCompare => "\u{b1}",
+            ToolId::CidrCalculator => "/24",
+        }
+    }
+
     const fn icon(self) -> &'static str {
         match self {
             ToolId::JsonViewer => icons::BRACKETS_CURLY,
@@ -365,6 +376,25 @@ mod tests {
         assert_eq!(step_tool(Some(order[0]), 1), order[1]);
         assert_eq!(step_tool(Some(order[0]), -1), order[order.len() - 1]);
         assert_eq!(step_tool(Some(order[order.len() - 1]), 1), order[0]);
+    }
+
+    #[test]
+    fn old_category_names_still_load() {
+        for old_name in ["\"Time\"", "\"Text\"", "\"Network\""] {
+            let category: Category = serde_json::from_str(old_name).unwrap();
+            assert_eq!(category, Category::Data);
+        }
+    }
+
+    #[test]
+    fn every_tool_has_a_short_glyph() {
+        for id in ToolId::ALL {
+            let glyph = id.meta().glyph;
+            assert!(
+                (1..=3).contains(&glyph.chars().count()),
+                "{glyph} does not fit a tile"
+            );
+        }
     }
 
     #[test]

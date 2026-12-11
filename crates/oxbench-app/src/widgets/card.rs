@@ -1,29 +1,48 @@
-use eframe::egui;
+use eframe::egui::{self, Shadow};
 
-use crate::style::fonts::semibold_family;
 use crate::style::palette::Palette;
+use crate::widgets::section_title::show_section_title;
 
-/// A thin-bordered panel with a title, grouping one task inside a tool.
+pub const CARD_RADIUS: u8 = 14;
+const CARD_PADDING: i8 = 20;
+
+/// The frame of a card: a translucent, rounded panel with a thin border and a soft shadow.
+pub fn card_frame(palette: &Palette) -> egui::Frame {
+    let shadow = if palette.is_dark {
+        Shadow {
+            offset: [0, 10],
+            blur: 30,
+            spread: 0,
+            color: palette.card_shadow,
+        }
+    } else {
+        Shadow {
+            offset: [0, 6],
+            blur: 16,
+            spread: 0,
+            color: palette.card_shadow,
+        }
+    };
+    egui::Frame::default()
+        .fill(palette.card)
+        .stroke(egui::Stroke::new(1.0, palette.card_border))
+        .corner_radius(CARD_RADIUS)
+        .inner_margin(egui::Margin::same(CARD_PADDING))
+        .shadow(shadow)
+}
+
+/// A card with a title, grouping one task inside a tool.
 pub fn show_card<R>(
     ui: &mut egui::Ui,
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let palette = Palette::of(ui);
-    egui::Frame::default()
-        .fill(palette.background)
-        .stroke(egui::Stroke::new(1.0, palette.border))
-        .corner_radius(8)
-        .inner_margin(egui::Margin::same(14))
+    card_frame(&palette)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                egui::RichText::new(title)
-                    .family(semibold_family())
-                    .size(13.5)
-                    .color(palette.text_strong),
-            );
-            ui.add_space(8.0);
+            show_section_title(ui, title);
+            ui.add_space(10.0);
             add_contents(ui)
         })
         .inner

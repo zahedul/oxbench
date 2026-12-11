@@ -4,10 +4,13 @@ use std::ops::RangeInclusive;
 
 use eframe::egui;
 
+use crate::style::fonts::semibold_family;
 use crate::style::palette::Palette;
+use crate::widgets::section_title::{caption_text, show_label_named};
 
 const LABEL_COLUMN_WIDTH: f32 = 96.0;
 const SLIDER_WIDTH: f32 = 220.0;
+const SLIDER_HEIGHT: f32 = 20.0;
 
 /// A two-column grid; add rows with the `show_*_row` functions below.
 pub fn show_form(ui: &mut egui::Ui, id_salt: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
@@ -56,9 +59,15 @@ pub fn show_slider_row(
     let changed = ui
         .scope(|ui| {
             ui.spacing_mut().slider_width = SLIDER_WIDTH;
-            ui.add(egui::Slider::new(value, range).clamping(egui::SliderClamping::Always))
-                .labelled_by(label_response.id)
-                .changed()
+            // The handle scales with the row height, which suits buttons but not a slider.
+            ui.spacing_mut().interact_size.y = SLIDER_HEIGHT;
+            ui.add(
+                egui::Slider::new(value, range)
+                    .clamping(egui::SliderClamping::Always)
+                    .trailing_fill(true),
+            )
+            .labelled_by(label_response.id)
+            .changed()
         })
         .inner;
     ui.end_row();
@@ -106,7 +115,16 @@ pub fn show_custom_row<R>(
     result
 }
 
+/// Light: a semibold label. Dark: a small uppercase monospace caption.
 fn show_row_label(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let palette = Palette::of(ui);
-    ui.label(egui::RichText::new(label).color(palette.text_weak))
+    if palette.is_dark {
+        return show_label_named(ui, caption_text(&palette, label, 11.0), label);
+    }
+    ui.label(
+        egui::RichText::new(label)
+            .family(semibold_family())
+            .size(13.0)
+            .color(palette.text),
+    )
 }

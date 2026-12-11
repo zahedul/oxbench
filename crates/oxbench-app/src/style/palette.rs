@@ -1,27 +1,62 @@
 use eframe::egui::{self, Color32};
 
-/// Colour tokens. Widgets read these instead of hard-coding colours, so both themes stay consistent.
+/// Colour tokens. Widgets read these instead of hard-coding colours, so both themes stay
+/// consistent. The light theme is warm paper with a green accent; the dark theme is near-black
+/// with an orange accent and a mint "offline" signal.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
-    /// The content area behind tools, and cards inside it.
+    pub is_dark: bool,
+    /// The window behind everything, under its dots or grid.
+    pub canvas: Color32,
+    /// The pattern drawn over the canvas: dots in light, grid lines in dark.
+    pub canvas_pattern: Color32,
+    /// Soft glows painted onto the canvas corners.
+    pub glow_primary: Color32,
+    pub glow_secondary: Color32,
+    pub glow_tertiary: Color32,
+    pub sidebar: Color32,
+    pub sidebar_border: Color32,
+    /// Cards and tool tiles that float on the canvas.
+    pub card: Color32,
+    pub card_border: Color32,
+    pub card_shadow: Color32,
+    /// Opaque fill for menus and the command palette.
     pub background: Color32,
-    /// The sidebar.
+    /// A quiet fill for gutters and secondary areas.
     pub panel: Color32,
-    /// Inputs, cards, buttons.
+    /// Inputs.
     pub surface: Color32,
     pub surface_hover: Color32,
+    /// Buttons.
+    pub button: Color32,
+    pub button_hover: Color32,
     pub border: Color32,
     pub border_strong: Color32,
+    /// Lines between rows of values.
+    pub divider: Color32,
     pub text: Color32,
     pub text_strong: Color32,
     pub text_weak: Color32,
+    /// Group labels, version numbers and other small print.
+    pub text_faint: Color32,
+    pub nav_text: Color32,
+    pub tile: Color32,
+    pub tile_text: Color32,
     pub accent: Color32,
-    /// Accent tint for selected rows and highlights.
+    /// Text and icons in the accent colour, a shade that reads well on `accent_soft`.
+    pub accent_text: Color32,
+    /// Accent tint for selected rows, tiles and highlights.
     pub accent_soft: Color32,
-    /// Subtle row tints in the sidebar.
-    pub sidebar_hover: Color32,
-    pub sidebar_selected: Color32,
+    pub accent_border: Color32,
+    /// Text on a solid accent fill.
+    pub on_accent: Color32,
+    /// Hover tint for sidebar rows and segmented controls.
+    pub hover_tint: Color32,
+    /// The track behind a segmented control.
+    pub track: Color32,
     pub success: Color32,
+    pub success_soft: Color32,
+    pub success_text: Color32,
     pub error: Color32,
     pub warning: Color32,
     pub syntax_string: Color32,
@@ -35,58 +70,131 @@ pub struct Palette {
     pub diff_removed_strong: Color32,
 }
 
-pub const DARK: Palette = Palette {
-    background: Color32::from_rgb(0x1E, 0x1E, 0x20),
-    panel: Color32::from_rgb(0x26, 0x26, 0x29),
-    surface: Color32::from_rgb(0x2C, 0x2C, 0x2F),
-    surface_hover: Color32::from_rgb(0x35, 0x35, 0x39),
-    border: Color32::from_rgb(0x37, 0x37, 0x3B),
-    border_strong: Color32::from_rgb(0x4A, 0x4A, 0x4F),
-    text: Color32::from_rgb(0xE4, 0xE4, 0xE7),
-    text_strong: Color32::from_rgb(0xF5, 0xF5, 0xF7),
-    text_weak: Color32::from_rgb(0x98, 0x98, 0x9F),
-    accent: Color32::from_rgb(0x0A, 0x84, 0xFF),
-    accent_soft: Color32::from_rgb(0x1A, 0x2E, 0x48),
-    sidebar_hover: Color32::from_rgba_premultiplied(10, 10, 10, 10),
-    sidebar_selected: Color32::from_rgba_premultiplied(20, 20, 20, 20),
-    success: Color32::from_rgb(0x5C, 0xD1, 0x8C),
-    error: Color32::from_rgb(0xF2, 0x7A, 0x7A),
-    warning: Color32::from_rgb(0xF2, 0xC0, 0x5C),
-    syntax_string: Color32::from_rgb(0x9C, 0xD6, 0x8A),
-    syntax_number: Color32::from_rgb(0x7C, 0xB7, 0xFF),
-    syntax_bool: Color32::from_rgb(0xF0, 0xA3, 0x6E),
-    syntax_null: Color32::from_rgb(0x8A, 0x91, 0x9E),
-    diff_added: Color32::from_rgb(0x19, 0x2B, 0x23),
-    diff_added_strong: Color32::from_rgb(0x23, 0x55, 0x3B),
-    diff_removed: Color32::from_rgb(0x30, 0x1D, 0x21),
-    diff_removed_strong: Color32::from_rgb(0x66, 0x2B, 0x31),
-};
+/// `Color32` stores premultiplied alpha; this takes the plain colour and its opacity.
+const fn translucent(r: u8, g: u8, b: u8, alpha: u8) -> Color32 {
+    const fn premultiply(channel: u8, alpha: u8) -> u8 {
+        // Fits in a u8: the product is at most 255 * 255, divided by 255.
+        #[allow(clippy::cast_possible_truncation, reason = "the result is at most 255")]
+        let value = ((channel as u16 * alpha as u16 + 127) / 255) as u8;
+        value
+    }
+    Color32::from_rgba_premultiplied(
+        premultiply(r, alpha),
+        premultiply(g, alpha),
+        premultiply(b, alpha),
+        alpha,
+    )
+}
+
+/// Opacity in thousandths, so `opacity(580)` reads like the design's CSS `0.58`.
+const fn opacity(fraction_of_1000: u32) -> u8 {
+    #[allow(clippy::cast_possible_truncation, reason = "at most 255")]
+    let value = ((fraction_of_1000 * 255 + 500) / 1000) as u8;
+    value
+}
+
+const fn white(fraction_of_1000: u32) -> Color32 {
+    translucent(255, 255, 255, opacity(fraction_of_1000))
+}
 
 pub const LIGHT: Palette = Palette {
+    is_dark: false,
+    canvas: Color32::from_rgb(0xF4, 0xF2, 0xEC),
+    canvas_pattern: translucent(10, 94, 77, opacity(130)),
+    glow_primary: Color32::from_rgb(0xE9, 0xE2, 0xD2),
+    glow_secondary: Color32::from_rgb(0xCF, 0xE7, 0xDF),
+    glow_tertiary: Color32::from_rgb(0xF1, 0xDF, 0xD0),
+    sidebar: white(580),
+    sidebar_border: translucent(20, 20, 31, opacity(80)),
+    card: white(800),
+    card_border: translucent(23, 32, 29, opacity(80)),
+    card_shadow: translucent(23, 32, 29, opacity(50)),
     background: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    panel: Color32::from_rgb(0xF4, 0xF4, 0xF6),
-    surface: Color32::from_rgb(0xF4, 0xF4, 0xF6),
-    surface_hover: Color32::from_rgb(0xEA, 0xEA, 0xED),
-    border: Color32::from_rgb(0xE3, 0xE3, 0xE7),
-    border_strong: Color32::from_rgb(0xD0, 0xD0, 0xD6),
-    text: Color32::from_rgb(0x2C, 0x2C, 0x30),
-    text_strong: Color32::from_rgb(0x1C, 0x1C, 0x1F),
-    text_weak: Color32::from_rgb(0x6E, 0x6E, 0x76),
-    accent: Color32::from_rgb(0x00, 0x6E, 0xE6),
-    accent_soft: Color32::from_rgb(0xE3, 0xEE, 0xFD),
-    sidebar_hover: Color32::from_rgba_premultiplied(0, 0, 0, 10),
-    sidebar_selected: Color32::from_rgba_premultiplied(0, 0, 0, 18),
-    success: Color32::from_rgb(0x1F, 0x8F, 0x52),
-    error: Color32::from_rgb(0xD0, 0x3B, 0x3B),
-    warning: Color32::from_rgb(0xB7, 0x79, 0x0F),
+    panel: Color32::from_rgb(0xF4, 0xF2, 0xEC),
+    surface: Color32::from_rgb(0xFB, 0xFC, 0xFB),
+    surface_hover: Color32::from_rgb(0xEE, 0xF1, 0xEF),
+    button: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    button_hover: Color32::from_rgb(0xF2, 0xF5, 0xF3),
+    border: Color32::from_rgb(0xDA, 0xDF, 0xDD),
+    border_strong: Color32::from_rgb(0xC3, 0xCB, 0xC8),
+    divider: Color32::from_rgb(0xE6, 0xEA, 0xE8),
+    text: Color32::from_rgb(0x17, 0x20, 0x1D),
+    text_strong: Color32::from_rgb(0x14, 0x14, 0x1F),
+    text_weak: Color32::from_rgb(0x4A, 0x57, 0x53),
+    text_faint: Color32::from_rgb(0x62, 0x62, 0x7A),
+    nav_text: Color32::from_rgb(0x2E, 0x2E, 0x40),
+    tile: Color32::from_rgb(0xEC, 0xEC, 0xF3),
+    tile_text: Color32::from_rgb(0x3A, 0x3A, 0x4D),
+    accent: Color32::from_rgb(0x0E, 0x7C, 0x66),
+    accent_text: Color32::from_rgb(0x0A, 0x5E, 0x4D),
+    accent_soft: Color32::from_rgb(0xE1, 0xF0, 0xEB),
+    accent_border: translucent(10, 94, 77, opacity(350)),
+    on_accent: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    hover_tint: translucent(23, 32, 29, opacity(50)),
+    track: translucent(23, 32, 29, opacity(70)),
+    success: Color32::from_rgb(0x12, 0x87, 0x5A),
+    success_soft: Color32::from_rgb(0xE3, 0xF6, 0xEE),
+    success_text: Color32::from_rgb(0x0B, 0x6B, 0x45),
+    error: Color32::from_rgb(0xC8, 0x3A, 0x32),
+    warning: Color32::from_rgb(0xA8, 0x6A, 0x0C),
     syntax_string: Color32::from_rgb(0x2E, 0x7D, 0x32),
     syntax_number: Color32::from_rgb(0x1F, 0x5F, 0xBF),
     syntax_bool: Color32::from_rgb(0xB4, 0x55, 0x0B),
     syntax_null: Color32::from_rgb(0x7A, 0x80, 0x8C),
-    diff_added: Color32::from_rgb(0xE9, 0xF7, 0xEE),
+    diff_added: Color32::from_rgb(0xE6, 0xF5, 0xEC),
     diff_added_strong: Color32::from_rgb(0xB5, 0xE4, 0xC4),
-    diff_removed: Color32::from_rgb(0xFD, 0xEC, 0xEC),
-    diff_removed_strong: Color32::from_rgb(0xF6, 0xBF, 0xBF),
+    diff_removed: Color32::from_rgb(0xFB, 0xEA, 0xE7),
+    diff_removed_strong: Color32::from_rgb(0xF4, 0xBF, 0xB8),
+};
+
+pub const DARK: Palette = Palette {
+    is_dark: true,
+    canvas: Color32::from_rgb(0x09, 0x0A, 0x0D),
+    canvas_pattern: white(30),
+    glow_primary: translucent(255, 106, 61, opacity(200)),
+    glow_secondary: translucent(92, 255, 200, opacity(80)),
+    glow_tertiary: Color32::TRANSPARENT,
+    sidebar: translucent(10, 12, 15, opacity(720)),
+    sidebar_border: white(80),
+    card: white(45),
+    card_border: white(90),
+    card_shadow: translucent(0, 0, 0, opacity(300)),
+    background: Color32::from_rgb(0x12, 0x15, 0x1A),
+    panel: Color32::from_rgb(0x0E, 0x10, 0x14),
+    surface: translucent(0, 0, 0, opacity(350)),
+    surface_hover: white(80),
+    button: white(50),
+    button_hover: white(90),
+    border: white(130),
+    border_strong: white(200),
+    divider: white(70),
+    text: Color32::from_rgb(0xE8, 0xEC, 0xEF),
+    text_strong: Color32::from_rgb(0xF7, 0xF9, 0xFA),
+    text_weak: Color32::from_rgb(0x9A, 0xA4, 0xAB),
+    text_faint: Color32::from_rgb(0x8A, 0x94, 0x9B),
+    nav_text: Color32::from_rgb(0xC9, 0xD1, 0xD6),
+    tile: white(70),
+    tile_text: Color32::from_rgb(0xC9, 0xD1, 0xD6),
+    accent: Color32::from_rgb(0xFF, 0x6A, 0x3D),
+    accent_text: Color32::from_rgb(0xFF, 0x8A, 0x63),
+    accent_soft: translucent(255, 106, 61, opacity(140)),
+    accent_border: translucent(255, 106, 61, opacity(400)),
+    on_accent: Color32::from_rgb(0x0B, 0x0D, 0x10),
+    hover_tint: white(50),
+    track: white(60),
+    success: Color32::from_rgb(0x5C, 0xFF, 0xC8),
+    success_soft: translucent(92, 255, 200, opacity(120)),
+    success_text: Color32::from_rgb(0x5C, 0xFF, 0xC8),
+    error: Color32::from_rgb(0xFF, 0x7A, 0x7A),
+    warning: Color32::from_rgb(0xF2, 0xC0, 0x5C),
+    syntax_string: Color32::from_rgb(0x9C, 0xE6, 0x8A),
+    syntax_number: Color32::from_rgb(0x7C, 0xB7, 0xFF),
+    syntax_bool: Color32::from_rgb(0xFF, 0xA0, 0x7A),
+    syntax_null: Color32::from_rgb(0x8A, 0x94, 0x9B),
+    diff_added: Color32::from_rgb(0x12, 0x26, 0x1F),
+    diff_added_strong: Color32::from_rgb(0x1E, 0x4D, 0x3B),
+    diff_removed: Color32::from_rgb(0x2C, 0x16, 0x14),
+    diff_removed_strong: Color32::from_rgb(0x5E, 0x26, 0x1E),
 };
 
 impl Palette {
@@ -97,9 +205,7 @@ impl Palette {
     pub fn of(ui: &egui::Ui) -> Palette {
         Palette::for_dark_mode(ui.visuals().dark_mode)
     }
-}
 
-impl Palette {
     pub fn of_context(ctx: &egui::Context) -> Palette {
         Palette::for_dark_mode(ctx.theme() == egui::Theme::Dark)
     }

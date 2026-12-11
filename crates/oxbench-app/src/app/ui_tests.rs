@@ -9,7 +9,10 @@ use crate::registry::ToolId;
 use crate::update_check::{UpdateChecker, UpdateStatus};
 
 fn launch() -> Harness<'static, OxbenchApp> {
-    let mut harness = Harness::new_eframe(|creation_context| OxbenchApp::new(creation_context));
+    // The size the design is drawn at, so the whole sidebar is on screen.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 820.0))
+        .build_eframe(|creation_context| OxbenchApp::new(creation_context));
     harness.run();
     harness
 }
@@ -31,7 +34,7 @@ fn active_tool(harness: &Harness<'_, OxbenchApp>) -> Option<ToolId> {
 fn starts_on_the_home_screen() {
     let harness = launch();
     assert_eq!(active_tool(&harness), None);
-    harness.get_by_label("Local \u{b7} Offline");
+    harness.get_by_label("Offline \u{b7} nothing leaves this device");
 }
 
 #[test]
@@ -144,10 +147,10 @@ fn clicking_a_section_title_folds_its_tools() {
     let sidebar_rows =
         |harness: &Harness<'_, OxbenchApp>| harness.query_all_by_label("Epoch Converter").count();
     assert_eq!(sidebar_rows(&harness), 1);
-    harness.get_by_label("Time").click();
+    harness.get_by_label("Data & network").click();
     harness.run();
-    let time = crate::workspace::SidebarSection::Category(crate::registry::Category::Time);
-    assert!(harness.state().workspace.is_collapsed(time));
+    let data = crate::workspace::SidebarSection::Category(crate::registry::Category::Data);
+    assert!(harness.state().workspace.is_collapsed(data));
     assert_eq!(sidebar_rows(&harness), 0);
 }
 
@@ -219,9 +222,11 @@ fn render_screenshots() {
     std::fs::create_dir_all(&output_dir).unwrap();
     for (theme, theme_name) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
         let mut harness = Harness::builder()
-            .with_size(egui::vec2(1200.0, 800.0))
+            .with_size(egui::vec2(1280.0, 820.0))
             .with_theme(theme)
             .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("home-new-{theme_name}"));
         harness
             .state_mut()
             .workspace

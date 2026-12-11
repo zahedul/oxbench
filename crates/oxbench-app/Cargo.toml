@@ -24,6 +24,7 @@ path = "src/main.rs"
 
 [dev-dependencies]
 egui_kittest = { version = "0.37.0", features = ["eframe", "snapshot", "wgpu"] }
+serde_json = "1.0.154"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 tray-icon = "0.26.1"
