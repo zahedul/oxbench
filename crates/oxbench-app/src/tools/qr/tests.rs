@@ -76,3 +76,14 @@ fn warns_about_low_contrast_colours() {
     harness.run();
     harness.get_by_label("Low contrast: scanners need a dark code on a light background.");
 }
+
+#[test]
+fn a_swatch_picks_the_code_colour() {
+    let mut harness = open_generator();
+    "hi".clone_into(&mut harness.state_mut().text);
+    harness.run();
+    harness.get_by_label("Green").click();
+    harness.run();
+    assert_eq!(harness.state().dark, Color32::from_rgb(0x1F, 0x5C, 0x4A));
+    harness.get_by_label("512 × 512 px");
+}
