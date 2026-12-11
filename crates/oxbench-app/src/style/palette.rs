@@ -18,6 +18,9 @@ pub struct Palette {
     pub accent: Color32,
     /// Accent tint for selected rows and highlights.
     pub accent_soft: Color32,
+    /// Translucent row tints, so the frosted sidebar still shows through them.
+    pub sidebar_hover: Color32,
+    pub sidebar_selected: Color32,
     pub success: Color32,
     pub error: Color32,
     pub warning: Color32,
@@ -44,6 +47,8 @@ pub const DARK: Palette = Palette {
     text_weak: Color32::from_rgb(0x86, 0x8E, 0x9C),
     accent: Color32::from_rgb(0x8B, 0x93, 0xFF),
     accent_soft: Color32::from_rgb(0x2C, 0x2F, 0x52),
+    sidebar_hover: Color32::from_rgba_premultiplied(14, 14, 14, 14),
+    sidebar_selected: Color32::from_rgba_premultiplied(30, 32, 56, 56),
     success: Color32::from_rgb(0x5C, 0xD1, 0x8C),
     error: Color32::from_rgb(0xF2, 0x7A, 0x7A),
     warning: Color32::from_rgb(0xF2, 0xC0, 0x5C),
@@ -69,6 +74,8 @@ pub const LIGHT: Palette = Palette {
     text_weak: Color32::from_rgb(0x6B, 0x72, 0x80),
     accent: Color32::from_rgb(0x4F, 0x5B, 0xD5),
     accent_soft: Color32::from_rgb(0xE6, 0xE8, 0xFB),
+    sidebar_hover: Color32::from_rgba_premultiplied(0, 0, 0, 12),
+    sidebar_selected: Color32::from_rgba_premultiplied(11, 12, 30, 36),
     success: Color32::from_rgb(0x1F, 0x8F, 0x52),
     error: Color32::from_rgb(0xD0, 0x3B, 0x3B),
     warning: Color32::from_rgb(0xB7, 0x79, 0x0F),

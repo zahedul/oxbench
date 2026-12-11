@@ -11,9 +11,10 @@ use crate::shell::command_palette::CommandPalette;
 use crate::shell::home::show_home;
 use crate::shell::settings_menu::{SettingsView, show_release_link};
 use crate::shell::sidebar::show_sidebar;
-use crate::shell::tabs::{TAB_BAR_HEIGHT, show_tab_bar};
+use crate::shell::toolbar::{TOOLBAR_HEIGHT, show_toolbar};
 use crate::style::install_style;
 use crate::style::palette::Palette;
+use crate::style::window::{apply_translucency, match_window_theme};
 use crate::tool::Tool;
 use crate::tools::create_tool;
 use crate::update_check::{UpdateChecker, UpdateStatus};
@@ -21,7 +22,6 @@ use crate::widgets::card::show_card;
 use crate::workspace::Workspace;
 
 const PALETTE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
-const CLOSE_TAB_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::W);
 const FAVORITE_KEYS: [Key; 9] = [
     Key::Num1,
     Key::Num2,
@@ -46,6 +46,7 @@ pub struct OxbenchApp {
     workspace: Workspace,
     theme: ThemePreference,
     settings: Settings,
+    /// Every tool opened so far. They stay alive, so switching back finds the inputs as they were.
     tools: HashMap<ToolId, Box<dyn Tool>>,
     palette: CommandPalette,
     sidebar_filter: String,
@@ -53,6 +54,8 @@ pub struct OxbenchApp {
     desktop: Option<Desktop>,
     desktop_status: DesktopStatus,
     updates: UpdateChecker,
+    /// The desktop shows through the sidebar, so it paints no fill of its own.
+    is_translucent: bool,
 }
 
 impl OxbenchApp {
@@ -75,6 +78,7 @@ impl OxbenchApp {
             desktop: None,
             desktop_status: DesktopStatus::default(),
             updates: UpdateChecker::default(),
+            is_translucent: false,
         }
     }
 
@@ -82,6 +86,8 @@ impl OxbenchApp {
     pub fn with_desktop(creation_context: &eframe::CreationContext<'_>) -> Self {
         let mut app = Self::new(creation_context);
         let ctx = &creation_context.egui_ctx;
+        app.is_translucent = apply_translucency(creation_context);
+        match_window_theme(ctx, app.theme);
         let mut desktop = Desktop::new(ctx);
         desktop.apply_settings(app.settings);
         app.desktop_status = desktop.status();
@@ -138,11 +144,6 @@ impl OxbenchApp {
             if input.consume_shortcut(&PALETTE_SHORTCUT) {
                 actions.push(ShellAction::OpenPalette);
             }
-            if input.consume_shortcut(&CLOSE_TAB_SHORTCUT)
-                && let Some(active) = self.workspace.active_tab
-            {
-                actions.push(ShellAction::CloseTool(active));
-            }
             for (key, favorite) in FAVORITE_KEYS.iter().zip(&self.workspace.favorites) {
                 if input.consume_key(Modifiers::COMMAND, *key) {
                     actions.push(ShellAction::OpenTool(*favorite));
@@ -154,11 +155,6 @@ impl OxbenchApp {
     fn apply_action(&mut self, ctx: &egui::Context, action: ShellAction) {
         match action {
             ShellAction::OpenTool(id) => self.workspace.open_tool(id),
-            ShellAction::CloseTool(id) => {
-                if self.workspace.close_tool(id) {
-                    self.tools.remove(&id);
-                }
-            }
             ShellAction::ShowHome => self.workspace.show_home(),
             ShellAction::ToggleFavorite(id) => {
                 // Full favorites are visible in the sidebar, so a refused add needs no message.
@@ -168,6 +164,7 @@ impl OxbenchApp {
             ShellAction::SetTheme(theme) => {
                 self.theme = theme;
                 ctx.set_theme(theme);
+                match_window_theme(ctx, theme);
             }
             ShellAction::ChangeSettings(settings) => self.change_settings(settings),
             ShellAction::CheckForUpdates => self.updates.start(ctx),
@@ -180,7 +177,7 @@ impl OxbenchApp {
         palette_shortcut: &str,
         actions: &mut Vec<ShellAction>,
     ) {
-        let Some(id) = self.workspace.active_tab else {
+        let Some(id) = self.workspace.active_tool else {
             show_home(ui, &self.workspace, palette_shortcut, actions);
             return;
         };
@@ -199,30 +196,35 @@ impl eframe::App for OxbenchApp {
         self.collect_shortcut_actions(&ctx, &mut actions);
 
         let palette = Palette::of_context(&ctx);
+        let sidebar_fill = if self.is_translucent {
+            egui::Color32::TRANSPARENT
+        } else {
+            palette.panel
+        };
         egui::Panel::left("sidebar")
             .resizable(true)
-            .default_size(232.0)
-            .min_size(190.0)
+            .default_size(220.0)
+            .min_size(180.0)
             .frame(
                 egui::Frame::default()
-                    .fill(palette.panel)
-                    .inner_margin(egui::Margin::symmetric(10, 12)),
+                    .fill(sidebar_fill)
+                    .inner_margin(egui::Margin {
+                        left: 10,
+                        right: 10,
+                        top: 8,
+                        bottom: 10,
+                    }),
             )
             .show(ui, |ui| {
                 self.show_update_notice(ui);
                 show_sidebar(ui, &self.workspace, &mut self.sidebar_filter, &mut actions);
             });
-        egui::Panel::top("tab_bar")
-            .exact_size(TAB_BAR_HEIGHT)
+        egui::Panel::top("toolbar")
+            .exact_size(TOOLBAR_HEIGHT)
             .frame(
                 egui::Frame::default()
-                    .fill(palette.panel)
-                    .inner_margin(egui::Margin {
-                        left: 6,
-                        right: 10,
-                        top: 6,
-                        bottom: 0,
-                    }),
+                    .fill(palette.background)
+                    .inner_margin(egui::Margin::symmetric(20, 0)),
             )
             .show(ui, |ui| {
                 let settings_view = SettingsView {
@@ -230,7 +232,7 @@ impl eframe::App for OxbenchApp {
                     desktop: &self.desktop_status,
                     updates: &self.updates,
                 };
-                show_tab_bar(
+                show_toolbar(
                     ui,
                     &self.workspace,
                     self.theme,
@@ -243,7 +245,12 @@ impl eframe::App for OxbenchApp {
             .frame(
                 egui::Frame::default()
                     .fill(palette.background)
-                    .inner_margin(egui::Margin::symmetric(20, 16)),
+                    .inner_margin(egui::Margin {
+                        left: 20,
+                        right: 20,
+                        top: 14,
+                        bottom: 16,
+                    }),
             )
             .show(ui, |ui| {
                 self.show_active_tool(ui, &palette_shortcut, &mut actions);
@@ -253,6 +260,14 @@ impl eframe::App for OxbenchApp {
         for action in actions {
             self.apply_action(&ctx, action);
         }
+    }
+
+    /// Transparent where the window is translucent, so the frosted material shows in the sidebar.
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.is_translucent {
+            return [0.0; 4];
+        }
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

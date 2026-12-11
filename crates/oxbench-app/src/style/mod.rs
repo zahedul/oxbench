@@ -4,6 +4,7 @@ pub mod fonts;
 pub mod icons;
 pub mod palette;
 mod visuals;
+pub mod window;
 
 use eframe::egui;
 

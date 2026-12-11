@@ -2,7 +2,7 @@
 
 use eframe::egui::{self, Event, Key, Modifiers, ThemePreference};
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 
 use super::OxbenchApp;
 use crate::registry::ToolId;
@@ -23,49 +23,48 @@ fn click_first(harness: &Harness<'_, OxbenchApp>, label: &str) {
         .click();
 }
 
-fn active_tab(harness: &Harness<'_, OxbenchApp>) -> Option<ToolId> {
-    harness.state().workspace.active_tab
+fn active_tool(harness: &Harness<'_, OxbenchApp>) -> Option<ToolId> {
+    harness.state().workspace.active_tool
 }
 
 #[test]
 fn starts_on_the_home_screen() {
     let harness = launch();
-    assert_eq!(active_tab(&harness), None);
+    assert_eq!(active_tool(&harness), None);
     harness.get_by_label("Search all tools");
 }
 
 #[test]
-fn the_active_tab_stays_in_view_when_many_are_open() {
-    let mut harness = launch();
-    for id in ToolId::ALL {
-        harness.state_mut().workspace.open_tool(id);
-    }
-    harness.run();
-    let last = ToolId::ALL[ToolId::ALL.len() - 1].meta().name;
-    let tab_right = harness
-        .get_all_by_role(egui::accesskit::Role::Tab)
-        .find(|node| node.accesskit_node().label().as_deref() == Some(last))
-        .unwrap_or_else(|| panic!("no tab for {last}"))
-        .rect()
-        .right();
-    let search_left = harness.get_by_label("Search tools").rect().left();
-    assert!(
-        tab_right <= search_left,
-        "the {last} tab ends at {tab_right}, under the search box at {search_left}"
-    );
-}
-
-#[test]
-fn clicking_a_tool_opens_it_in_a_tab() {
+fn clicking_a_tool_in_the_sidebar_shows_it() {
     let mut harness = launch();
     click_first(&harness, "Epoch Converter");
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::EpochConverter));
-    assert_eq!(
-        harness.state().workspace.open_tabs,
-        [ToolId::EpochConverter]
-    );
+    assert_eq!(active_tool(&harness), Some(ToolId::EpochConverter));
     harness.get_by_label("Current Unix time");
+}
+
+#[test]
+fn home_in_the_sidebar_returns_to_the_home_screen() {
+    let mut harness = launch();
+    harness.state_mut().workspace.open_tool(ToolId::Bcrypt);
+    harness.run();
+    harness.get_by_label("Home").click();
+    harness.run();
+    assert_eq!(active_tool(&harness), None);
+}
+
+#[test]
+fn the_toolbar_star_toggles_the_favorite() {
+    let mut harness = launch();
+    harness
+        .state_mut()
+        .workspace
+        .open_tool(ToolId::HashGenerator);
+    harness.run();
+    harness.get_by_label("Add to favorites").click();
+    harness.run();
+    assert!(harness.state().workspace.is_favorite(ToolId::HashGenerator));
+    harness.get_by_label("Remove from favorites");
 }
 
 #[test]
@@ -81,7 +80,7 @@ fn command_palette_opens_the_chosen_tool() {
     harness.run();
 
     assert!(!harness.state().palette.is_open());
-    assert_eq!(active_tab(&harness), Some(ToolId::JwtDecoder));
+    assert_eq!(active_tool(&harness), Some(ToolId::JwtDecoder));
 }
 
 #[test]
@@ -93,7 +92,7 @@ fn command_palette_arrow_keys_move_the_selection() {
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::ALL[1]));
+    assert_eq!(active_tool(&harness), Some(ToolId::ALL[1]));
 }
 
 #[test]
@@ -104,21 +103,7 @@ fn escape_closes_the_command_palette_without_opening_a_tool() {
     harness.key_press(Key::Escape);
     harness.run();
     assert!(!harness.state().palette.is_open());
-    assert_eq!(active_tab(&harness), None);
-}
-
-#[test]
-fn close_tab_shortcut_returns_home() {
-    let mut harness = launch();
-    harness
-        .state_mut()
-        .workspace
-        .open_tool(ToolId::HashGenerator);
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
-    harness.run();
-    assert_eq!(active_tab(&harness), None);
-    assert_eq!(harness.state().workspace.open_tabs, []);
+    assert_eq!(active_tool(&harness), None);
 }
 
 #[test]
@@ -131,22 +116,23 @@ fn favorite_shortcut_opens_the_favorite() {
     harness.run();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::CidrCalculator));
+    assert_eq!(active_tool(&harness), Some(ToolId::CidrCalculator));
 }
 
 #[test]
-fn switching_tabs_keeps_both_open() {
+fn switching_tools_keeps_the_inputs_of_the_last_one() {
     let mut harness = launch();
     harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
-    harness.state_mut().workspace.open_tool(ToolId::Bcrypt);
+    harness.run();
+    harness.get_by_label_contains("Sample").click();
+    harness.run();
+    click_first(&harness, "Bcrypt");
     harness.run();
     click_first(&harness, "JSON Viewer");
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::JsonViewer));
-    assert_eq!(
-        harness.state().workspace.open_tabs,
-        [ToolId::JsonViewer, ToolId::Bcrypt]
-    );
+    assert_eq!(active_tool(&harness), Some(ToolId::JsonViewer));
+    // Both tools are still alive, so the JSON Viewer was not rebuilt and kept its sample.
+    assert_eq!(harness.state().tools.len(), 2);
 }
 
 #[test]

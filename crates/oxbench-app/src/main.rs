@@ -26,6 +26,7 @@ fn main() -> eframe::Result {
         .with_title(APP_NAME)
         .with_inner_size([1200.0, 800.0])
         .with_min_inner_size([720.0, 480.0]);
+    viewport = style::window::style_viewport(viewport);
     match eframe::icon_data::from_png_bytes(WINDOW_ICON_PNG) {
         Ok(icon) => viewport = viewport.with_icon(icon),
         // The window still works without its icon, so this is reported rather than fatal.

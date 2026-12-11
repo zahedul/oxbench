@@ -1,11 +1,9 @@
 use eframe::egui;
 
 use super::ShellAction;
-use crate::APP_NAME;
 use crate::registry::{Category, ToolMeta, list_tools_in, search_tools};
-use crate::style::fonts::semibold_family;
-use crate::style::icons::{self, icon_text};
-use crate::style::palette::Palette;
+use crate::style::icons;
+use crate::style::window::{TITLEBAR_INSET, make_window_draggable};
 use crate::widgets::nav_row::{show_nav_row, show_section_label};
 use crate::widgets::search_field::show_search_field;
 use crate::workspace::Workspace;
@@ -16,10 +14,9 @@ pub fn show_sidebar(
     filter: &mut String,
     actions: &mut Vec<ShellAction>,
 ) {
-    show_brand(ui);
-    ui.add_space(10.0);
+    show_titlebar_space(ui);
     show_search_field(ui, filter, "Filter tools", 14.0);
-    ui.add_space(4.0);
+    ui.add_space(6.0);
 
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -28,6 +25,10 @@ pub fn show_sidebar(
                 show_filtered_tools(ui, workspace, filter, actions);
                 return;
             }
+            let is_home = workspace.active_tool.is_none();
+            if show_nav_row(ui, icons::HOUSE, "Home", is_home).clicked() {
+                actions.push(ShellAction::ShowHome);
+            }
             show_favorites(ui, workspace, actions);
             for category in Category::ALL {
                 show_section_label(ui, None, category.label());
@@ -35,21 +36,17 @@ pub fn show_sidebar(
                     show_tool_row(ui, workspace, tool, actions);
                 }
             }
+            ui.add_space(8.0);
         });
 }
 
-fn show_brand(ui: &mut egui::Ui) {
-    let palette = Palette::of(ui);
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.label(icon_text(icons::CODE).size(20.0).color(palette.accent));
-        ui.label(
-            egui::RichText::new(APP_NAME)
-                .family(semibold_family())
-                .size(17.0)
-                .color(palette.text_strong),
-        );
-    });
+/// The strip under the traffic-light buttons, which also moves the window when dragged.
+fn show_titlebar_space(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), TITLEBAR_INSET),
+        egui::Sense::hover(),
+    );
+    make_window_draggable(ui, rect, "sidebar_titlebar");
 }
 
 fn show_filtered_tools(
@@ -85,7 +82,7 @@ fn show_tool_row(
     tool: ToolMeta,
     actions: &mut Vec<ShellAction>,
 ) {
-    let is_active = workspace.active_tab == Some(tool.id);
+    let is_active = workspace.active_tool == Some(tool.id);
     let response = show_nav_row(ui, tool.icon, tool.name, is_active).on_hover_text(tool.summary);
     if response.clicked() {
         actions.push(ShellAction::OpenTool(tool.id));

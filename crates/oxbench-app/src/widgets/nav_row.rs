@@ -1,14 +1,16 @@
 use eframe::egui::{self, Align2, FontId, Role, Sense, WidgetInfo};
 
-use crate::style::fonts::icon_font;
+use crate::style::fonts::{icon_font, semibold_family};
 use crate::style::icons::icon_text;
 use crate::style::palette::Palette;
 
-const ROW_HEIGHT: f32 = 30.0;
-const ICON_X: f32 = 12.0;
-const LABEL_X: f32 = 38.0;
+const ROW_HEIGHT: f32 = 28.0;
+const ICON_X: f32 = 10.0;
+const LABEL_X: f32 = 34.0;
+const SECTION_INDENT: f32 = 2.0;
 
-/// A full-width navigation row: icon and label, hover tint, accent bar when active.
+/// A full-width navigation row in the style of a macOS sidebar: icon and label on a rounded,
+/// translucent highlight when hovered or selected.
 pub fn show_nav_row(ui: &mut egui::Ui, icon: &str, label: &str, is_active: bool) -> egui::Response {
     let palette = Palette::of(ui);
     let (rect, response) =
@@ -19,20 +21,13 @@ pub fn show_nav_row(ui: &mut egui::Ui, icon: &str, label: &str, is_active: bool)
     }
     let painter = ui.painter();
     let fill = if is_active {
-        palette.accent_soft
+        palette.sidebar_selected
     } else if response.hovered() {
-        palette.surface_hover
+        palette.sidebar_hover
     } else {
         egui::Color32::TRANSPARENT
     };
     painter.rect_filled(rect, 6, fill);
-    if is_active {
-        let bar = egui::Rect::from_min_size(
-            rect.left_top() + egui::vec2(0.0, 7.0),
-            egui::vec2(3.0, ROW_HEIGHT - 14.0),
-        );
-        painter.rect_filled(bar, 2, palette.accent);
-    }
     let (icon_color, label_color) = if is_active {
         (palette.accent, palette.text_strong)
     } else {
@@ -42,31 +37,33 @@ pub fn show_nav_row(ui: &mut egui::Ui, icon: &str, label: &str, is_active: bool)
         rect.left_center() + egui::vec2(ICON_X, 0.0),
         Align2::LEFT_CENTER,
         icon,
-        icon_font(16.0),
+        icon_font(15.0),
         icon_color,
     );
     painter.text(
         rect.left_center() + egui::vec2(LABEL_X, 0.0),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(14.0),
+        FontId::proportional(13.5),
         label_color,
     );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response
 }
 
-/// Small uppercase label that starts a group of rows, with an optional leading icon.
+/// Small label that starts a group of rows, with an optional leading icon.
 pub fn show_section_label(ui: &mut egui::Ui, icon: Option<&str>, text: &str) {
     let palette = Palette::of(ui);
-    ui.add_space(10.0);
+    ui.add_space(12.0);
     ui.horizontal(|ui| {
+        ui.add_space(SECTION_INDENT);
         ui.spacing_mut().item_spacing.x = 5.0;
         if let Some(icon) = icon {
-            ui.label(icon_text(icon).size(12.0).color(palette.text_weak));
+            ui.label(icon_text(icon).size(11.0).color(palette.text_weak));
         }
         ui.label(
-            egui::RichText::new(text.to_uppercase())
-                .size(11.0)
+            egui::RichText::new(text)
+                .family(semibold_family())
+                .size(11.5)
                 .color(palette.text_weak),
         );
     });

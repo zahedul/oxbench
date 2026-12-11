@@ -1,4 +1,4 @@
-//! The gear button in the tab bar and its menu of desktop and update preferences.
+//! The gear button in the toolbar and its menu of desktop and update preferences.
 
 use eframe::egui::{self, PopupCloseBehavior, RectAlign};
 
