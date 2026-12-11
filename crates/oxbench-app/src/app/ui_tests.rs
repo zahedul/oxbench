@@ -334,14 +334,14 @@ fn render_compare_and_network_tools(
         .workspace
         .open_tool(ToolId::CidrCalculator);
     harness.run();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
     save_render(harness, output_dir, &format!("cidr-subnet-{theme_name}"));
-    for (view, name) in [("Split", "split"), ("Merge", "merge")] {
+    for (view, name) in [("Subnetting", "split"), ("Merge", "merge")] {
         harness.get_by_label(view).click();
         harness.run();
         if view == "Merge" {
-            harness.get_by_label_contains("Sample").click();
+            harness.get_by_label("Load sample").click();
             harness.run();
         }
         save_render(harness, output_dir, &format!("cidr-{name}-{theme_name}"));

@@ -19,6 +19,7 @@ pub struct ValueRow {
     pub value: String,
     /// What the copy button copies; the value unless set with `copying`.
     pub copy_text: String,
+    pub has_copy_button: bool,
 }
 
 impl ValueRow {
@@ -28,12 +29,19 @@ impl ValueRow {
             label: label.into(),
             copy_text: value.clone(),
             value,
+            has_copy_button: true,
         }
     }
 
     /// Copies `text` instead of the shown value, such as a raw timestamp shown with its date.
     pub fn copying(mut self, text: &str) -> Self {
         text.clone_into(&mut self.copy_text);
+        self
+    }
+
+    /// For values nobody pastes anywhere, such as counts.
+    pub fn without_copy(mut self) -> Self {
+        self.has_copy_button = false;
         self
     }
 }
@@ -87,9 +95,11 @@ pub fn show_value_list(ui: &mut egui::Ui, rows: &[ValueRow]) {
                         );
                     },
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    show_copy_text_button(ui, &format!("Copy {}", row.label), &row.copy_text);
-                });
+                if row.has_copy_button {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                        show_copy_text_button(ui, &format!("Copy {}", row.label), &row.copy_text);
+                    });
+                }
             });
             ui.add_space(ROW_PADDING_Y);
         }

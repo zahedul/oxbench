@@ -6,11 +6,13 @@ use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, Color32};
 use oxbench_core::cidr::Interface;
 
+use crate::style::fonts::{Weight, mono_font};
 use crate::style::palette::Palette;
-use crate::widgets::form::{show_custom_row, show_form};
+use crate::widgets::form::show_row_label;
 
 const IPV4_BITS: usize = 32;
 const BITS_PER_HEX_DIGIT: usize = 4;
+const BIT_FONT_SIZE: f32 = 12.0;
 
 pub fn show_bits(ui: &mut egui::Ui, interface: Interface) {
     let palette = Palette::of(ui);
@@ -22,7 +24,8 @@ pub fn show_bits(ui: &mut egui::Ui, interface: Interface) {
         host: palette.text_weak,
         separator: palette.border_strong,
     };
-    show_form(ui, "cidr_bits", |ui| match interface.address {
+    let font = mono_font(BIT_FONT_SIZE, Weight::Medium);
+    match interface.address {
         IpAddr::V4(address) => {
             let netmask = u32::MAX
                 .checked_shl(u32::try_from(host_bits).unwrap_or(u32::MAX))
@@ -34,6 +37,7 @@ pub fn show_bits(ui: &mut egui::Ui, interface: Interface) {
                 prefix_len,
                 1,
                 colors,
+                &font,
             );
             show_bit_row(
                 ui,
@@ -42,6 +46,7 @@ pub fn show_bits(ui: &mut egui::Ui, interface: Interface) {
                 prefix_len,
                 1,
                 colors,
+                &font,
             );
         }
         IpAddr::V6(address) => {
@@ -53,11 +58,10 @@ pub fn show_bits(ui: &mut egui::Ui, interface: Interface) {
                 prefix_len,
                 BITS_PER_HEX_DIGIT,
                 colors,
+                &font,
             );
         }
-    });
-    ui.add_space(6.0);
-    ui.weak(format!("{prefix_len} network bits, {host_bits} host bits."));
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -80,8 +84,8 @@ fn show_bit_row(
     prefix_len: usize,
     bits_per_digit: usize,
     colors: BitColors,
+    font: &egui::FontId,
 ) {
-    let font = egui::TextStyle::Monospace.resolve(ui.style());
     let group_size = if bits_per_digit == 1 { 8 } else { 4 };
     let separator = if bits_per_digit == 1 { "." } else { ":" };
     let mut job = LayoutJob::default();
@@ -105,7 +109,6 @@ fn show_bit_row(
             TextFormat::simple(font.clone(), color),
         );
     }
-    show_custom_row(ui, label, |ui, label_id| {
-        ui.add(egui::Label::new(job).wrap()).labelled_by(label_id);
-    });
+    let label = show_row_label(ui, label);
+    let _ = ui.add(egui::Label::new(job).wrap()).labelled_by(label.id);
 }

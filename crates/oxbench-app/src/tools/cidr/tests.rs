@@ -36,16 +36,17 @@ fn starts_with_a_hint() {
 #[test]
 fn sample_describes_its_network() {
     let mut harness = open_calculator();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
     harness.get_by_label("192.168.1.0/24");
-    harness.get_by_label("Private (RFC 1918)");
+    harness.get_by_label("Private (RFC 1918) · Class C");
     harness.get_by_label("255.255.255.0");
     harness.get_by_label("192.168.1.255");
     harness.get_by_label("192.168.1.1 – 192.168.1.254");
     harness.get_by_label("254");
     harness.get_by_label("1.168.192.in-addr.arpa");
-    harness.get_by_label("24 network bits, 8 host bits.");
+    harness.get_by_label("Network (24)");
+    harness.get_by_label("Host (8)");
 }
 
 #[test]
@@ -69,6 +70,8 @@ fn ipv6_networks_show_their_expanded_form() {
     enter_network(&mut harness, "2001:db8::1/48");
     harness.get_by_label("2001:db8::/48");
     harness.get_by_label("Documentation");
+    harness.get_by_label_contains("More formats").click();
+    harness.run();
     // Once in the bits view, once as a copyable value.
     let expanded = "2001:0db8:0000:0000:0000:0000:0000:0001";
     assert_eq!(harness.get_all_by_label(expanded).count(), 2);
@@ -79,6 +82,9 @@ fn ipv6_networks_show_their_expanded_form() {
 fn checks_whether_an_address_is_inside() {
     let mut harness = open_calculator();
     enter_network(&mut harness, "192.168.1.0/24");
+    harness.get_by_label("IP in range").click();
+    harness.run();
+    harness.get_by_label("Checks whether it falls inside 192.168.1.0/24.");
     "192.168.1.77".clone_into(&mut harness.state_mut().check_input);
     harness.run();
     harness.get_by_label("192.168.1.77 is in 192.168.1.0/24, at address 77 of 256.");
@@ -91,9 +97,9 @@ fn checks_whether_an_address_is_inside() {
 fn split_lists_equal_subnets() {
     let mut harness = open_calculator();
     enter_network(&mut harness, "192.168.1.0/24");
-    harness.get_by_label("Split").click();
+    harness.get_by_label("Subnetting").click();
     harness.run();
-    harness.get_by_label("4 subnets of 64 addresses, 62 usable hosts each.");
+    harness.get_by_label("4 subnets · 62 hosts each");
     harness.get_by_label("192.168.1.192/26");
     harness.get_by_label("192.168.1.65 – 192.168.1.126");
 }
@@ -112,7 +118,7 @@ fn merge_sample_combines_neighbours_and_ranges() {
     let mut harness = open_calculator();
     harness.get_by_label("Merge").click();
     harness.run();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
     harness.get_by_label("6 entries merged into 3 networks.");
     assert_eq!(
@@ -136,7 +142,7 @@ fn clear_only_empties_the_current_view() {
     let mut harness = open_calculator();
     enter_network(&mut harness, "10.0.0.0/8");
     harness.state_mut().merge.load_sample();
-    harness.get_by_label_contains("Clear").click();
+    harness.get_by_label("Clear").click();
     harness.run();
     assert_eq!(harness.state().network_input, "");
     assert_ne!(harness.state().merge.input, "");

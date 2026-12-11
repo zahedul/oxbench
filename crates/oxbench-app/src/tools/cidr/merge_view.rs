@@ -4,9 +4,10 @@ use eframe::egui;
 use oxbench_core::cidr::{MergeResult, merge_networks};
 
 use crate::cached::Cached;
-use crate::widgets::code_editor::{show_code_editor, show_code_view};
+use crate::widgets::code_editor::{Syntax, show_code_view, show_numbered_editor};
 use crate::widgets::copy_button::show_copy_button;
-use crate::widgets::pane_header::show_pane_header;
+use crate::widgets::panel_card::{BodyPadding, show_panel_card};
+use crate::widgets::section_title::show_section_title;
 use crate::widgets::status::{StatusTone, show_status};
 
 const SAMPLE_LIST: &str = "192.168.0.0/24
@@ -19,6 +20,7 @@ const SAMPLE_LIST: &str = "192.168.0.0/24
 const INPUT_HINT: &str =
     "One or more per line, separated by commas:\n10.0.0.0/24\n10.0.1.7\n10.0.2.10 - 10.0.2.40";
 const MIN_BODY_HEIGHT: f32 = 200.0;
+const CARD_GAP: f32 = 16.0;
 /// More problems than this are summarised, so the merged list stays in view.
 const MAX_LISTED_PROBLEMS: usize = 5;
 
@@ -45,40 +47,58 @@ impl MergeView {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let height = ui.available_height().max(MIN_BODY_HEIGHT);
-        ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
-            ui.columns(2, |columns| {
-                show_pane_header(&mut columns[0], "Networks", |_| {});
-                show_code_editor(
-                    &mut columns[0],
-                    "cidr_merge_input",
-                    &mut self.input,
-                    INPUT_HINT,
-                );
-                self.show_result(&mut columns[1]);
+        let width = (ui.available_width() - CARD_GAP) / 2.0;
+        let size = egui::vec2(width, height);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            show_panel_card(
+                ui,
+                "cidr_merge_input_card",
+                size,
+                BodyPadding::EdgeToEdge,
+                &mut self.input,
+                |ui, _| {
+                    show_section_title(ui, "Networks");
+                },
+                |ui, input| {
+                    show_numbered_editor(ui, "cidr_merge_input", input, INPUT_HINT, Syntax::Plain);
+                },
+            );
+            let listing = Cached::refresh(&mut self.listing, self.input.clone(), |input| {
+                build_listing(merge_networks(input))
             });
+            let is_empty = self.input.trim().is_empty();
+            show_panel_card(
+                ui,
+                "cidr_merge_output_card",
+                size,
+                BodyPadding::Padded,
+                &mut (),
+                |ui, ()| {
+                    show_section_title(ui, "Merged");
+                    let _ =
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            show_copy_button(ui, "Copy merged", &listing.merged_text);
+                        });
+                },
+                |ui, ()| show_result(ui, listing, is_empty),
+            );
         });
     }
+}
 
-    fn show_result(&mut self, ui: &mut egui::Ui) {
-        let is_empty = self.input.trim().is_empty();
-        let listing = Cached::refresh(&mut self.listing, self.input.clone(), |input| {
-            build_listing(merge_networks(input))
-        });
-        show_pane_header(ui, "Merged", |ui| {
-            show_copy_button(ui, "Copy merged", &listing.merged_text);
-        });
-        if is_empty {
-            ui.weak("Paste networks, addresses or ranges on the left. Overlapping and neighbouring ones are combined.");
-            return;
-        }
-        let result = &listing.result;
-        if result.input_count > 0 {
-            show_status(ui, StatusTone::Success, &describe_merge(result));
-        }
-        show_problems(ui, &result.problems);
-        ui.add_space(6.0);
-        show_code_view(ui, "cidr_merge_output", &listing.merged_text);
+fn show_result(ui: &mut egui::Ui, listing: &MergeListing, is_empty: bool) {
+    if is_empty {
+        ui.weak("Paste networks, addresses or ranges on the left. Overlapping and neighbouring ones are combined.");
+        return;
     }
+    let result = &listing.result;
+    if result.input_count > 0 {
+        show_status(ui, StatusTone::Success, &describe_merge(result));
+    }
+    show_problems(ui, &result.problems);
+    ui.add_space(6.0);
+    show_code_view(ui, "cidr_merge_output", &listing.merged_text);
 }
 
 fn build_listing(result: MergeResult) -> MergeListing {
