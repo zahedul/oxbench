@@ -7,9 +7,9 @@ const INTER: &str = "inter";
 const INTER_SEMIBOLD: &str = "inter-semibold";
 const JETBRAINS_MONO: &str = "jetbrains-mono";
 const PHOSPHOR: &str = "phosphor";
-const NERD_TEXT: &str = "hack-nerd-propo";
-const NERD_BOLD: &str = "hack-nerd-propo-bold";
-const NERD_MONO: &str = "hack-nerd-mono";
+const PREFERRED_TEXT: &str = "ubuntu";
+const PREFERRED_MEDIUM: &str = "ubuntu-medium";
+const PREFERRED_MONO: &str = "ubuntu-mono";
 #[cfg(target_os = "macos")]
 const SF_PRO: &str = "sf-pro";
 #[cfg(target_os = "macos")]
@@ -62,8 +62,8 @@ pub fn install_fonts(ctx: &egui::Context) {
     if let Some(system) = install_system_fonts(&mut fonts) {
         primaries = primaries.prefer(system);
     }
-    if let Some(nerd) = install_nerd_font(&mut fonts) {
-        primaries = primaries.prefer(nerd);
+    if let Some(preferred) = install_preferred_fonts(&mut fonts) {
+        primaries = primaries.prefer(preferred);
     }
 
     // egui's bundled fonts stay at the end of each list as fallbacks for symbols and emoji.
@@ -125,25 +125,24 @@ fn names(fonts: &[&str]) -> Vec<String> {
     fonts.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// Hack Nerd Font, when it is installed: its proportional cut for the interface and its
-/// monospaced cut for code. Read from the user's fonts, never bundled.
-fn install_nerd_font(fonts: &mut FontDefinitions) -> Option<PrimaryFonts> {
-    let text = read_installed_font("HackNerdFontPropo-Regular.ttf")?;
-    let mono = read_installed_font("HackNerdFontMono-Regular.ttf")?;
-    insert_owned_font(fonts, NERD_TEXT, text);
-    insert_owned_font(fonts, NERD_MONO, mono);
-    // Hack has no semibold, so bold stands in for it; without bold, headings use regular.
-    let semibold = match read_installed_font("HackNerdFontPropo-Bold.ttf") {
-        Some(bold) => {
-            insert_owned_font(fonts, NERD_BOLD, bold);
-            names(&[NERD_BOLD])
+/// The Ubuntu font family, when it is installed: Ubuntu for the interface, its Medium cut for
+/// headings and Ubuntu Mono for code. Read from the user's fonts, never bundled.
+fn install_preferred_fonts(fonts: &mut FontDefinitions) -> Option<PrimaryFonts> {
+    let text = read_installed_font("Ubuntu-Regular.ttf")?;
+    let mono = read_installed_font("UbuntuMono-Regular.ttf")?;
+    insert_owned_font(fonts, PREFERRED_TEXT, text);
+    insert_owned_font(fonts, PREFERRED_MONO, mono);
+    let semibold = match read_installed_font("Ubuntu-Medium.ttf") {
+        Some(medium) => {
+            insert_owned_font(fonts, PREFERRED_MEDIUM, medium);
+            names(&[PREFERRED_MEDIUM])
         }
-        None => names(&[NERD_TEXT]),
+        None => names(&[PREFERRED_TEXT]),
     };
     Some(PrimaryFonts {
-        text: names(&[NERD_TEXT]),
+        text: names(&[PREFERRED_TEXT]),
         semibold,
-        mono: names(&[NERD_MONO]),
+        mono: names(&[PREFERRED_MONO]),
     })
 }
 
