@@ -51,7 +51,7 @@ fn starts_empty_with_a_hint() {
 #[test]
 fn sample_shows_each_kind_of_change() {
     let mut harness = open_compare();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
     harness.get_by_label("5 changed");
     harness.get_by_label("1 removed");
@@ -66,7 +66,7 @@ fn sample_shows_each_kind_of_change() {
 fn unified_layout_lists_removed_lines_then_added_ones() {
     let mut harness = open_compare();
     set_texts(&mut harness, "keep\nold\nkeep", "keep\nnew\nkeep");
-    harness.get_by_label("Unified").click();
+    harness.get_by_label("Inline").click();
     harness.run();
     let removed = harness.get_by_label("Removed: old").rect();
     let added = harness.get_by_label("Added: new").rect();

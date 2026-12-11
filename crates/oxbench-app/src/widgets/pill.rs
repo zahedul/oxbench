@@ -130,11 +130,37 @@ const STATE_PILL_HEIGHT: f32 = 30.0;
 
 /// A one-line status pill with a dot: green when `is_good`, red otherwise.
 pub fn show_state_pill(ui: &mut egui::Ui, text: &str, is_good: bool) -> egui::Response {
-    let palette = Palette::of(ui);
-    let (fill, dot, color) = if is_good {
-        (palette.success_soft, palette.success, palette.success_text)
+    let tone = if is_good {
+        PillTone::Success
     } else {
-        (palette.error_soft, palette.error, palette.error)
+        PillTone::Error
+    };
+    show_tone_pill(ui, text, tone)
+}
+
+/// The colour of a status pill.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PillTone {
+    Success,
+    Error,
+    Warning,
+    Accent,
+    Neutral,
+}
+
+/// A one-line pill with a coloured dot.
+pub fn show_tone_pill(ui: &mut egui::Ui, text: &str, tone: PillTone) -> egui::Response {
+    let palette = Palette::of(ui);
+    let (fill, dot, color) = match tone {
+        PillTone::Success => (palette.success_soft, palette.success, palette.success_text),
+        PillTone::Error => (palette.error_soft, palette.error, palette.error),
+        PillTone::Warning => (
+            palette.warning.gamma_multiply(0.14),
+            palette.warning,
+            palette.warning,
+        ),
+        PillTone::Accent => (palette.accent_soft, palette.accent, palette.accent_text),
+        PillTone::Neutral => (palette.hover_tint, palette.text_faint, palette.text_weak),
     };
     let galley = ui.painter().layout_no_wrap(
         text.to_owned(),

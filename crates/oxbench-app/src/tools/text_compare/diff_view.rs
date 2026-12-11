@@ -255,7 +255,7 @@ fn paint_line(
             palette.success,
         ),
         Tone::Missing => (
-            Some(palette.panel),
+            Some(palette.hover_tint),
             Color32::TRANSPARENT,
             "",
             palette.text_weak,

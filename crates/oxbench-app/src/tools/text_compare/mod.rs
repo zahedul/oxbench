@@ -18,12 +18,15 @@ use crate::style::icons;
 use crate::style::palette::Palette;
 use crate::tasks::JobSlot;
 use crate::tool::Tool;
-use crate::widgets::code_editor::show_code_editor;
-use crate::widgets::copy_button::show_copy_button;
-use crate::widgets::icon_button::{icon_label_button, show_icon_button};
-use crate::widgets::pane_header::show_pane_header;
+use crate::widgets::card::card_frame;
+use crate::widgets::chip::show_switch;
+use crate::widgets::code_editor::{Syntax, show_numbered_editor};
+use crate::widgets::copy_button::show_copy_text_button;
+use crate::widgets::icon_button::show_icon_button;
+use crate::widgets::panel_card::{BodyPadding, show_panel_card};
+use crate::widgets::pill::{PillTone, show_tone_pill};
+use crate::widgets::section_title::show_section_title;
 use crate::widgets::status::{StatusTone, show_status};
-use crate::widgets::tool_header::show_tool_header;
 use crate::widgets::view_tabs::show_view_tabs;
 use diff_view::{DiffGeometry, show_side_by_side, show_unified};
 
@@ -60,6 +63,9 @@ file = "/var/log/app.log"
 const INPUT_HEIGHT_SHARE: f32 = 0.34;
 const MIN_INPUT_HEIGHT: f32 = 110.0;
 const MAX_INPUT_HEIGHT: f32 = 320.0;
+const MIN_DIFF_HEIGHT: f32 = 160.0;
+const SUMMARY_HEIGHT: f32 = 118.0;
+const CARD_GAP: f32 = 16.0;
 /// Larger inputs are compared on a background thread, since a diff of them can take seconds.
 /// Smaller ones are compared at once, so their result never flickers.
 const BACKGROUND_DIFF_BYTES: usize = 64 * 1024;
@@ -73,12 +79,12 @@ enum Layout {
 }
 
 impl Layout {
-    const ALL: [Layout; 2] = [Layout::SideBySide, Layout::Unified];
+    const ALL: [Layout; 2] = [Layout::Unified, Layout::SideBySide];
 
     const fn label(self) -> &'static str {
         match self {
             Layout::SideBySide => "Side by side",
-            Layout::Unified => "Unified",
+            Layout::Unified => "Inline",
         }
     }
 }
@@ -92,8 +98,8 @@ enum Pane {
 impl Pane {
     const fn title(self) -> &'static str {
         match self {
-            Pane::Original => "Original",
-            Pane::Changed => "Changed",
+            Pane::Original => "Text A",
+            Pane::Changed => "Text B",
         }
     }
 
@@ -113,8 +119,8 @@ impl Pane {
 
     const fn open_label(self) -> &'static str {
         match self {
-            Pane::Original => "Open original file",
-            Pane::Changed => "Open changed file",
+            Pane::Original => "Open a file as text A",
+            Pane::Changed => "Open a file as text B",
         }
     }
 
@@ -320,66 +326,114 @@ impl TextCompare {
         Pane::Original
     }
 
-    fn show_header(&mut self, ui: &mut egui::Ui) {
-        show_tool_header(
-            ui,
-            |ui| {
-                let options = Layout::ALL.map(|layout| (layout, layout.label()));
-                show_view_tabs(ui, &mut self.layout, &options);
-            },
-            |ui| {
-                if ui.add(icon_label_button(icons::ERASER, "Clear")).clicked() {
-                    self.original = InputText::default();
-                    self.changed = InputText::default();
-                    self.file_error = None;
+    fn show_toolbar(&mut self, ui: &mut egui::Ui) {
+        let changed_lines = self.changed_line_count();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            let options = Layout::ALL.map(|layout| (layout, layout.label()));
+            show_view_tabs(ui, &mut self.layout, &options);
+            show_switch(ui, &mut self.options.should_ignore_case, "Ignore case");
+            show_switch(
+                ui,
+                &mut self.options.should_ignore_whitespace,
+                "Ignore whitespace",
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if let Some(count) = changed_lines {
+                    let text = match count {
+                        1 => "1 changed line".to_owned(),
+                        count => format!("{count} changed lines"),
+                    };
+                    let tone = if count == 0 {
+                        PillTone::Success
+                    } else {
+                        PillTone::Accent
+                    };
+                    show_tone_pill(ui, &text, tone);
+                    ui.add_space(4.0);
                 }
-                if ui
-                    .add(icon_label_button(icons::ARROWS_LEFT_RIGHT, "Swap"))
-                    .on_hover_text("Swap the original and changed texts")
-                    .clicked()
-                {
-                    std::mem::swap(&mut self.original, &mut self.changed);
-                }
-                if ui
-                    .add(icon_label_button(icons::CLIPBOARD_TEXT, "Sample"))
-                    .clicked()
-                {
-                    self.original = sample_input(SAMPLE_ORIGINAL);
-                    self.changed = sample_input(SAMPLE_CHANGED);
-                    self.file_error = None;
-                }
-            },
-        );
-    }
-
-    fn show_inputs(&mut self, ui: &mut egui::Ui) {
-        let height =
-            (ui.available_height() * INPUT_HEIGHT_SHARE).clamp(MIN_INPUT_HEIGHT, MAX_INPUT_HEIGHT);
-        ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
-            ui.columns(2, |columns| {
-                self.pane_rects[0] = Some(self.show_input(&mut columns[0], Pane::Original));
-                self.pane_rects[1] = Some(self.show_input(&mut columns[1], Pane::Changed));
+                self.show_actions(ui);
             });
         });
-        ui.add_space(8.0);
+        ui.add_space(16.0);
     }
 
-    fn show_input(&mut self, ui: &mut egui::Ui, pane: Pane) -> egui::Rect {
+    /// Laid out right to left, so the first one added sits furthest right.
+    fn show_actions(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Clear").clicked() {
+            self.original = InputText::default();
+            self.changed = InputText::default();
+            self.file_error = None;
+        }
+        if ui
+            .button("Swap")
+            .on_hover_text("Swap the two texts")
+            .clicked()
+        {
+            std::mem::swap(&mut self.original, &mut self.changed);
+        }
+        if ui.button("Load sample").clicked() {
+            self.original = sample_input(SAMPLE_ORIGINAL);
+            self.changed = sample_input(SAMPLE_CHANGED);
+            self.file_error = None;
+        }
+    }
+
+    /// Lines that differ, once there is something to compare.
+    fn changed_line_count(&self) -> Option<usize> {
+        let has_input = !self.original.text.is_empty() || !self.changed.text.is_empty();
+        let stats = self.result.as_ref()?.comparison.stats;
+        has_input.then_some(stats.added + stats.removed + stats.changed)
+    }
+
+    fn show_inputs(&mut self, ui: &mut egui::Ui, height: f32) {
+        let pane_width = ((ui.available_width() - CARD_GAP) / 2.0).floor();
+        let size = egui::vec2(pane_width, height);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            self.pane_rects[0] = Some(self.show_input(ui, Pane::Original, size));
+            self.pane_rects[1] = Some(self.show_input(ui, Pane::Changed, size));
+        });
+        ui.add_space(CARD_GAP);
+    }
+
+    fn show_input(&mut self, ui: &mut egui::Ui, pane: Pane, size: egui::Vec2) -> egui::Rect {
         let palette = Palette::of(ui);
         let mut is_open_clicked = false;
-        let file_name = self.input(pane).file_name.as_deref();
-        show_pane_header(ui, pane.title(), |ui| {
-            is_open_clicked = show_icon_button(ui, icons::FOLDER_OPEN, pane.open_label()).clicked();
-            if let Some(name) = file_name {
-                ui.label(
-                    egui::RichText::new(name)
-                        .size(12.0)
-                        .color(palette.text_weak),
+        let file_name = self.input(pane).file_name.clone();
+        let mut rect = egui::Rect::NOTHING;
+        show_panel_card(
+            ui,
+            pane.id_salt(),
+            size,
+            BodyPadding::EdgeToEdge,
+            self.input_mut(pane),
+            |ui, _| {
+                show_section_title(ui, pane.title());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    is_open_clicked =
+                        show_icon_button(ui, icons::FOLDER_OPEN, pane.open_label()).clicked();
+                    if let Some(name) = &file_name {
+                        ui.label(
+                            egui::RichText::new(name)
+                                .size(12.0)
+                                .color(palette.text_weak),
+                        );
+                    }
+                });
+            },
+            |ui, input| {
+                rect = ui.max_rect();
+                show_numbered_editor(
+                    ui,
+                    pane.id_salt(),
+                    &mut input.text,
+                    pane.hint(),
+                    Syntax::Plain,
                 );
-            }
-        });
-        let input = self.input_mut(pane);
-        let response = show_code_editor(ui, pane.id_salt(), &mut input.text, pane.hint());
+            },
+        );
         if is_open_clicked
             && let Some(path) = rfd::FileDialog::new()
                 .set_title(pane.open_label())
@@ -387,45 +441,72 @@ impl TextCompare {
         {
             self.load_file(pane, &path);
         }
-        response.rect
+        rect
     }
 
-    fn show_toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.options.should_ignore_case, "Ignore case");
-            ui.checkbox(
-                &mut self.options.should_ignore_whitespace,
-                "Ignore whitespace",
-            )
-            .on_hover_text("Treat runs of spaces and tabs as one, and ignore them at line ends");
-            ui.checkbox(&mut self.should_fold_unchanged, "Only changed lines")
-                .on_hover_text(format!(
-                    "Fold unchanged lines, keeping {DEFAULT_CONTEXT_LINES} around each change"
-                ));
-            ui.separator();
-            let label = ui.label("Highlight");
-            let combo = egui::ComboBox::from_id_salt("compare_granularity")
-                .selected_text(self.options.inline_granularity.label())
-                .show_ui(ui, |ui| {
-                    for granularity in InlineGranularity::ALL {
-                        ui.selectable_value(
-                            &mut self.options.inline_granularity,
-                            granularity,
-                            granularity.label(),
-                        );
-                    }
-                });
-            // Names the dropdown for screen readers, since its visible label sits beside it.
-            let _ = combo.response.labelled_by(label.id);
-        });
-        ui.add_space(8.0);
+    fn show_differences(&mut self, ui: &mut egui::Ui, height: f32) {
+        let size = egui::vec2(ui.available_width(), height);
+        let has_diff = self.result.is_some() && self.has_input();
+        let padding = if has_diff {
+            BodyPadding::EdgeToEdge
+        } else {
+            BodyPadding::Padded
+        };
+        show_panel_card(
+            ui,
+            "compare_differences",
+            size,
+            padding,
+            self,
+            |ui, compare| compare.show_differences_header(ui),
+            |ui, compare| compare.show_differences_body(ui),
+        );
     }
 
-    fn show_differences(&mut self, ui: &mut egui::Ui) {
+    fn has_input(&self) -> bool {
+        !self.original.text.is_empty() || !self.changed.text.is_empty()
+    }
+
+    fn show_differences_header(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        show_section_title(ui, "Differences");
+        show_switch(ui, &mut self.should_fold_unchanged, "Only changed lines");
+        let label = ui.label(egui::RichText::new("Highlight").color(Palette::of(ui).text_weak));
+        let combo = egui::ComboBox::from_id_salt("compare_granularity")
+            .selected_text(self.options.inline_granularity.label())
+            .show_ui(ui, |ui| {
+                for granularity in InlineGranularity::ALL {
+                    ui.selectable_value(
+                        &mut self.options.inline_granularity,
+                        granularity,
+                        granularity.label(),
+                    );
+                }
+            });
+        // Names the dropdown for screen readers, since its visible label sits beside it.
+        let _ = combo.response.labelled_by(label.id);
         let is_comparing = self.diff_job.is_running();
-        let has_diff_stopped = matches!(self.diff_job, JobSlot::Lost);
+        let has_input = self.has_input();
         let Some(result) = &self.result else {
+            return;
+        };
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !has_input {
+                return;
+            }
+            show_copy_text_button(ui, "Copy patch", &result.patch)
+                .on_hover_text("Copy the differences as a unified diff");
             if is_comparing {
+                ui.spinner().on_hover_text("Comparing the latest edits…");
+            }
+        });
+    }
+
+    fn show_differences_body(&mut self, ui: &mut egui::Ui) {
+        let has_diff_stopped = matches!(self.diff_job, JobSlot::Lost);
+        let has_input = self.has_input();
+        let Some(result) = &self.result else {
+            if self.diff_job.is_running() {
                 show_comparing(ui);
             }
             if has_diff_stopped {
@@ -434,40 +515,30 @@ impl TextCompare {
             return;
         };
         let stats = result.comparison.stats;
-        let has_input = !self.original.text.is_empty() || !self.changed.text.is_empty();
-        show_pane_header(ui, "Differences", |ui| {
-            if !has_input {
-                return;
-            }
-            show_copy_button(ui, "Copy patch", &result.patch)
-                .on_hover_text("Copy the differences as a unified diff");
-            show_summary(ui, stats);
-            if is_comparing {
-                ui.spinner().on_hover_text("Comparing the latest edits…");
-            }
-        });
+        let mut notices = Vec::new();
         if let Some(error) = &self.file_error {
-            show_status(ui, StatusTone::Error, error);
-            ui.add_space(4.0);
+            notices.push((StatusTone::Error, error.clone()));
         }
         if has_diff_stopped {
-            show_status(ui, StatusTone::Error, DIFF_STOPPED_MESSAGE);
-            ui.add_space(4.0);
+            notices.push((StatusTone::Error, DIFF_STOPPED_MESSAGE.to_owned()));
         }
-        if !has_input {
-            ui.weak("Paste or open two texts to see what changed.");
+        if has_input && !stats.has_differences() {
+            notices.push((StatusTone::Success, describe_no_differences(self.options)));
+        }
+        if !notices.is_empty() || !has_input {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(16, 12))
+                .show(ui, |ui| {
+                    for (tone, text) in &notices {
+                        show_status(ui, *tone, text);
+                    }
+                    if !has_input {
+                        ui.weak("Paste or open two texts to see what changed.");
+                    }
+                });
+        }
+        if !has_input || (!stats.has_differences() && self.should_fold_unchanged) {
             return;
-        }
-        if !stats.has_differences() {
-            show_status(
-                ui,
-                StatusTone::Success,
-                &describe_no_differences(self.options),
-            );
-            if self.should_fold_unchanged {
-                return;
-            }
-            ui.add_space(4.0);
         }
         let was_fold_clicked = match self.layout {
             Layout::SideBySide => {
@@ -484,16 +555,46 @@ impl TextCompare {
             self.should_fold_unchanged = false;
         }
     }
+
+    fn show_summary_card(&self, ui: &mut egui::Ui) {
+        let Some(result) = &self.result else {
+            return;
+        };
+        if !self.has_input() {
+            return;
+        }
+        let stats = result.comparison.stats;
+        let palette = Palette::of(ui);
+        ui.add_space(CARD_GAP);
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            show_section_title(ui, "Summary");
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                show_summary(ui, stats);
+            });
+        });
+    }
 }
 
 impl Tool for TextCompare {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.take_dropped_files(ui.ctx());
-        self.show_header(ui);
-        self.show_inputs(ui);
         self.show_toolbar(ui);
         self.refresh_result(ui.ctx());
-        self.show_differences(ui);
+        let summary_height = if self.changed_line_count().is_some() {
+            SUMMARY_HEIGHT + CARD_GAP
+        } else {
+            0.0
+        };
+        let available = ui.available_height() - summary_height;
+        let input_height =
+            (available * INPUT_HEIGHT_SHARE).clamp(MIN_INPUT_HEIGHT, MAX_INPUT_HEIGHT);
+        self.show_inputs(ui, input_height);
+        let diff_height = (available - input_height - CARD_GAP).max(MIN_DIFF_HEIGHT);
+        self.show_differences(ui, diff_height);
+        self.show_summary_card(ui);
     }
 }
 
@@ -535,20 +636,24 @@ fn show_comparing(ui: &mut egui::Ui) {
 
 fn show_summary(ui: &mut egui::Ui, stats: DiffStats) {
     let palette = Palette::of(ui);
-    // Laid out right to left, so the last-read count comes first.
     let counts = [
-        (stats.changed, "changed", palette.warning),
-        (stats.removed, "removed", palette.error),
-        (stats.added, "added", palette.success),
+        (stats.removed, "removed", PillTone::Error),
+        (stats.added, "added", PillTone::Success),
+        (stats.changed, "changed", PillTone::Warning),
     ];
-    for (count, word, color) in counts {
-        let color = if count == 0 { palette.text_weak } else { color };
-        ui.label(
-            egui::RichText::new(format!("{count} {word}"))
-                .size(12.0)
-                .color(color),
-        );
+    for (count, word, tone) in counts {
+        let tone = if count == 0 { PillTone::Neutral } else { tone };
+        show_tone_pill(ui, &format!("{count} {word}"), tone);
     }
+    let differing = stats.added + stats.removed + stats.changed;
+    let total = differing + stats.unchanged;
+    ui.label(
+        egui::RichText::new(format!(
+            "{differing} of {total} lines differ · compared on this device"
+        ))
+        .size(12.5)
+        .color(palette.text_weak),
+    );
 }
 
 fn describe_no_differences(options: CompareOptions) -> String {

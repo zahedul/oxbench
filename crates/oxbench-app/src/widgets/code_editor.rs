@@ -64,6 +64,13 @@ const CODE_LINE_HEIGHT: f32 = 22.0;
 /// Past this size, colouring every token on each frame would slow typing down.
 const MAX_HIGHLIGHTED_BYTES: usize = 100_000;
 
+/// Whether an editor colours its text as JSON.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Syntax {
+    Json,
+    Plain,
+}
+
 /// A frameless JSON editor with line numbers and coloured tokens, for use inside a card.
 /// Pass `&mut &str` for read-only text that can still be selected and copied.
 pub fn show_json_editor(
@@ -72,13 +79,28 @@ pub fn show_json_editor(
     text: &mut dyn egui::TextBuffer,
     hint: &str,
 ) -> egui::Response {
+    show_numbered_editor(ui, id_salt, text, hint, Syntax::Json)
+}
+
+/// A frameless editor with line numbers, for use inside a card.
+pub fn show_numbered_editor(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    text: &mut dyn egui::TextBuffer,
+    hint: &str,
+    syntax: Syntax,
+) -> egui::Response {
     let palette = Palette::of(ui);
+    let plain_color = match syntax {
+        Syntax::Json => palette.syntax_punctuation,
+        Syntax::Plain => palette.text,
+    };
     let format = code_format(
         mono_font(CODE_FONT_SIZE, Weight::Regular),
         CODE_LINE_HEIGHT,
-        palette.syntax_punctuation,
+        plain_color,
     );
-    let should_highlight = text.as_str().len() <= MAX_HIGHLIGHTED_BYTES;
+    let should_highlight = syntax == Syntax::Json && text.as_str().len() <= MAX_HIGHLIGHTED_BYTES;
     let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _wrap_width: f32| {
         let mut job = if should_highlight {
             highlight_json(buffer.as_str(), &palette, &format)

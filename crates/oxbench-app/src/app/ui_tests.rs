@@ -318,10 +318,10 @@ fn render_compare_and_network_tools(
 ) {
     harness.state_mut().workspace.open_tool(ToolId::TextCompare);
     harness.run();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
     save_render(harness, output_dir, &format!("compare-side-{theme_name}"));
-    harness.get_by_label("Unified").click();
+    harness.get_by_label("Inline").click();
     harness.run();
     save_render(
         harness,

@@ -12,7 +12,6 @@ pub fn icon_text(icon: &str) -> RichText {
 
 pub const ARROW_SQUARE_OUT: &str = "\u{E5DE}";
 pub const ARROWS_CLOCKWISE: &str = "\u{E094}";
-pub const ARROWS_LEFT_RIGHT: &str = "\u{E0A0}";
 pub const CARET_DOWN: &str = "\u{E136}";
 pub const CARET_RIGHT: &str = "\u{E13A}";
 pub const BRACKETS_CURLY: &str = "\u{E860}";

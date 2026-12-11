@@ -22,8 +22,6 @@ pub struct Palette {
     pub card_shadow: Color32,
     /// Opaque fill for menus and the command palette.
     pub background: Color32,
-    /// A quiet fill for gutters and secondary areas.
-    pub panel: Color32,
     /// Inputs.
     pub surface: Color32,
     pub surface_hover: Color32,
@@ -113,7 +111,6 @@ pub const LIGHT: Palette = Palette {
     card_border: translucent(23, 32, 29, opacity(80)),
     card_shadow: translucent(23, 32, 29, opacity(50)),
     background: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    panel: Color32::from_rgb(0xF4, 0xF2, 0xEC),
     surface: Color32::from_rgb(0xFB, 0xFC, 0xFB),
     surface_hover: Color32::from_rgb(0xEE, 0xF1, 0xEF),
     button: Color32::from_rgb(0xFF, 0xFF, 0xFF),
@@ -147,10 +144,10 @@ pub const LIGHT: Palette = Palette {
     syntax_number: Color32::from_rgb(0x7B, 0x3F, 0xC4),
     syntax_bool: Color32::from_rgb(0xB4, 0x54, 0x0A),
     syntax_null: Color32::from_rgb(0x62, 0x62, 0x7A),
-    diff_added: Color32::from_rgb(0xE6, 0xF5, 0xEC),
-    diff_added_strong: Color32::from_rgb(0xB5, 0xE4, 0xC4),
-    diff_removed: Color32::from_rgb(0xFB, 0xEA, 0xE7),
-    diff_removed_strong: Color32::from_rgb(0xF4, 0xBF, 0xB8),
+    diff_added: Color32::from_rgb(0xDD, 0xF2, 0xE6),
+    diff_added_strong: Color32::from_rgb(0xAF, 0xDF, 0xC2),
+    diff_removed: Color32::from_rgb(0xFB, 0xE6, 0xDD),
+    diff_removed_strong: Color32::from_rgb(0xF3, 0xBF, 0xAA),
 };
 
 pub const DARK: Palette = Palette {
@@ -166,7 +163,6 @@ pub const DARK: Palette = Palette {
     card_border: white(90),
     card_shadow: translucent(0, 0, 0, opacity(300)),
     background: Color32::from_rgb(0x12, 0x15, 0x1A),
-    panel: Color32::from_rgb(0x0E, 0x10, 0x14),
     surface: translucent(0, 0, 0, opacity(350)),
     surface_hover: white(80),
     button: white(50),
@@ -200,10 +196,10 @@ pub const DARK: Palette = Palette {
     syntax_number: Color32::from_rgb(0xC3, 0xA6, 0xFF),
     syntax_bool: Color32::from_rgb(0xFF, 0xB8, 0x6B),
     syntax_null: Color32::from_rgb(0x8A, 0x94, 0x9B),
-    diff_added: Color32::from_rgb(0x12, 0x26, 0x1F),
-    diff_added_strong: Color32::from_rgb(0x1E, 0x4D, 0x3B),
-    diff_removed: Color32::from_rgb(0x2C, 0x16, 0x14),
-    diff_removed_strong: Color32::from_rgb(0x5E, 0x26, 0x1E),
+    diff_added: translucent(92, 255, 200, opacity(130)),
+    diff_added_strong: translucent(92, 255, 200, opacity(300)),
+    diff_removed: translucent(255, 90, 90, opacity(160)),
+    diff_removed_strong: translucent(255, 90, 90, opacity(360)),
 };
 
 impl Palette {
