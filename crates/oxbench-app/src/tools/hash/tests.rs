@@ -36,8 +36,9 @@ fn hashes_text_with_every_algorithm() {
     harness.get_by_label("3 bytes · UTF-8");
     harness.get_by_label(ABC_SHA256);
     harness.get_by_label("900150983cd24fb0d6963f7d28e17f72");
-    harness.get_by_label("SHA3-512");
-    harness.get_by_label("BLAKE3");
+    // Each algorithm has a chip to feature it and a row with its digest.
+    assert_eq!(harness.get_all_by_label("SHA3-512").count(), 2);
+    assert_eq!(harness.get_all_by_label("BLAKE3").count(), 2);
 }
 
 #[test]
@@ -64,20 +65,18 @@ fn compares_a_pasted_checksum() {
     type_text(&mut harness, "abc");
     harness.state_mut().expected_input = format!("sha256:{}", ABC_SHA256.to_uppercase());
     harness.run();
-    harness.get_by_label("Matches SHA-256.");
+    harness.get_by_label("Matches SHA-256");
     harness.get_by_label("SHA-256 · match");
     harness.state_mut().expected_input = "deadbeef".to_owned();
     harness.run();
-    harness.get_by_label("Matches none of these digests.");
+    harness.get_by_label("Matches none of these digests");
 }
 
 #[test]
 fn signs_with_an_hmac_key() {
     let mut harness = open_generator();
     type_text(&mut harness, "what do ya want for nothing?");
-    harness
-        .get_by_label("Sign with a secret key (HMAC)")
-        .click();
+    harness.get_by_label("HMAC with secret key").click();
     harness.run();
     "Jefe".clone_into(&mut harness.state_mut().hmac_key);
     harness.run();
@@ -154,4 +153,19 @@ fn describes_sizes_and_progress() {
     assert_eq!(describe_byte_count(5 * 1024 * 1024_u64), "5.0 MB");
     assert_eq!(describe_progress(50, Some(200)), "Hashing… 25%");
     assert_eq!(describe_progress(2048, None), "Hashing… 2.0 KB");
+}
+
+#[test]
+fn choosing_an_algorithm_features_its_digest() {
+    let mut harness = open_generator();
+    type_text(&mut harness, "abc");
+    harness.get_by_label("Copy SHA-256");
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "MD5")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().featured,
+        Some(oxbench_core::hash::HashAlgorithm::Md5)
+    );
 }

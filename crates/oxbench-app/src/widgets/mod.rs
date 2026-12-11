@@ -1,6 +1,7 @@
 //! Building blocks shared by tools and the shell, so everything looks and behaves the same.
 
 pub mod card;
+pub mod chip;
 pub mod code_editor;
 pub mod copy_button;
 pub mod form;

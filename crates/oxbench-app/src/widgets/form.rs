@@ -116,7 +116,7 @@ pub fn show_custom_row<R>(
 }
 
 /// Light: a semibold label. Dark: a small uppercase monospace caption.
-fn show_row_label(ui: &mut egui::Ui, label: &str) -> egui::Response {
+pub fn show_row_label(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let palette = Palette::of(ui);
     if palette.is_dark {
         return show_label_named(ui, caption_text(&palette, label, 11.0), label);
