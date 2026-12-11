@@ -6,9 +6,9 @@ use crate::widgets::section_title::show_section_title;
 pub const CARD_RADIUS: u8 = 14;
 const CARD_PADDING: i8 = 20;
 
-/// The frame of a card: a translucent, rounded panel with a thin border and a soft shadow.
-pub fn card_frame(palette: &Palette) -> egui::Frame {
-    let shadow = if palette.is_dark {
+/// The soft shadow under a card.
+pub fn card_shadow(palette: &Palette) -> Shadow {
+    if palette.is_dark {
         Shadow {
             offset: [0, 10],
             blur: 30,
@@ -22,13 +22,17 @@ pub fn card_frame(palette: &Palette) -> egui::Frame {
             spread: 0,
             color: palette.card_shadow,
         }
-    };
+    }
+}
+
+/// The frame of a card: a translucent, rounded panel with a thin border and a soft shadow.
+pub fn card_frame(palette: &Palette) -> egui::Frame {
     egui::Frame::default()
         .fill(palette.card)
         .stroke(egui::Stroke::new(1.0, palette.card_border))
         .corner_radius(CARD_RADIUS)
         .inner_margin(egui::Margin::same(CARD_PADDING))
-        .shadow(shadow)
+        .shadow(card_shadow(palette))
 }
 
 /// A card with a title, grouping one task inside a tool.

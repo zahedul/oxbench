@@ -127,7 +127,7 @@ fn switching_tools_keeps_the_inputs_of_the_last_one() {
     let mut harness = launch();
     harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
     harness.run();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
     click_first(&harness, "Bcrypt");
     harness.run();
@@ -238,7 +238,7 @@ fn render_screenshots() {
 
         harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
         harness.run();
-        harness.get_by_label_contains("Sample").click();
+        harness.get_by_label("Load sample").click();
         harness.run();
         save_render(
             &mut harness,

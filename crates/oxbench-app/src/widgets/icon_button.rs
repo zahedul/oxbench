@@ -149,3 +149,17 @@ pub fn show_framed_icon_button(
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label)
 }
+
+/// The main action of a toolbar: filled with the accent colour.
+pub fn primary_button(ui: &egui::Ui, label: &str) -> egui::Button<'static> {
+    let palette = Palette::of(ui);
+    let text = egui::RichText::new(label)
+        .font(crate::style::fonts::text_font(
+            13.0,
+            crate::style::fonts::Weight::Semibold,
+        ))
+        .color(palette.on_accent);
+    egui::Button::new(text)
+        .fill(palette.accent)
+        .stroke(egui::Stroke::NONE)
+}

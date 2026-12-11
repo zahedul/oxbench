@@ -125,3 +125,34 @@ pub fn paint_dot(
     }
     painter.circle_filled(center, DOT_SIZE / 2.0, color);
 }
+
+const STATE_PILL_HEIGHT: f32 = 30.0;
+
+/// A one-line status pill with a dot: green when `is_good`, red otherwise.
+pub fn show_state_pill(ui: &mut egui::Ui, text: &str, is_good: bool) -> egui::Response {
+    let palette = Palette::of(ui);
+    let (fill, dot, color) = if is_good {
+        (palette.success_soft, palette.success, palette.success_text)
+    } else {
+        (palette.error_soft, palette.error, palette.error)
+    };
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        text_font(12.5, Weight::Semibold),
+        egui::Color32::PLACEHOLDER,
+    );
+    let width = 12.0 + DOT_SIZE + 6.0 + galley.size().x + 12.0;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, STATE_PILL_HEIGHT), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
+    let painter = ui.painter();
+    painter.rect_filled(rect, STATE_PILL_HEIGHT / 2.0, fill);
+    let dot_center = egui::pos2(rect.left() + 12.0 + DOT_SIZE / 2.0, rect.center().y);
+    paint_dot(painter, dot_center, dot, palette.is_dark);
+    let text_pos = egui::pos2(
+        rect.left() + 12.0 + DOT_SIZE + 6.0,
+        rect.center().y - galley.size().y / 2.0,
+    );
+    painter.galley(text_pos, galley, color);
+    response
+}

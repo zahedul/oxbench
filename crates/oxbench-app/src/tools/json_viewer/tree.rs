@@ -1,8 +1,7 @@
 use eframe::egui;
-use oxbench_core::json::{
-    PathSegment, SearchResult, Value, format_json_path, preview_value, search_json,
-};
+use oxbench_core::json::{PathSegment, SearchResult, Value, format_json_path, search_json};
 
+use crate::style::fonts::{Weight, mono_font};
 use crate::style::palette::Palette;
 use crate::widgets::search_field::show_search_field;
 
@@ -54,16 +53,74 @@ fn show_tree(ui: &mut egui::Ui, document: &Value) {
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().interact_size.y = 22.0;
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().indent = 20.0;
+            ui.visuals_mut().indent_has_left_vline = false;
             let mut path = Vec::new();
-            show_node(ui, "$", document, &mut path);
+            show_node(ui, &NodeLabel::Root, document, &mut path);
         });
 }
 
-fn show_node(ui: &mut egui::Ui, label: &str, value: &Value, path: &mut Vec<PathSegment>) {
+/// What a tree row is called: the document root, an object key or an array index.
+enum NodeLabel<'a> {
+    Root,
+    Key(&'a str),
+    Index(usize),
+}
+
+impl NodeLabel<'_> {
+    fn text(&self) -> String {
+        match self {
+            NodeLabel::Root => "root".to_owned(),
+            NodeLabel::Key(key) => (*key).to_owned(),
+            NodeLabel::Index(index) => index.to_string(),
+        }
+    }
+
+    fn color(&self, palette: &Palette) -> egui::Color32 {
+        match self {
+            NodeLabel::Root => palette.text,
+            NodeLabel::Key(_) => palette.syntax_key,
+            NodeLabel::Index(_) => palette.text_faint,
+        }
+    }
+}
+
+fn code_text(text: &str, color: egui::Color32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    append_code(&mut job, text, color);
+    job
+}
+
+fn append_code(job: &mut egui::text::LayoutJob, text: &str, color: egui::Color32) {
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat::simple(mono_font(13.0, Weight::Regular), color),
+    );
+}
+
+fn describe_container(value: &Value) -> String {
+    match value {
+        Value::Object(map) => match map.len() {
+            1 => "Object · 1 key".to_owned(),
+            count => format!("Object · {count} keys"),
+        },
+        Value::Array(items) => match items.len() {
+            1 => "Array · 1 item".to_owned(),
+            count => format!("Array · {count} items"),
+        },
+        _ => String::new(),
+    }
+}
+
+fn show_node(ui: &mut egui::Ui, label: &NodeLabel<'_>, value: &Value, path: &mut Vec<PathSegment>) {
+    let palette = Palette::of(ui);
     match value {
         Value::Object(_) | Value::Array(_) => {
-            let header = format!("{label}  {}", preview_value(value));
+            let mut header = code_text(&label.text(), label.color(&palette));
+            append_code(&mut header, " ", palette.text);
+            append_code(&mut header, &describe_container(value), palette.text_faint);
             let response = egui::CollapsingHeader::new(header)
                 .id_salt(format_json_path(path))
                 .default_open(path.len() < AUTO_OPEN_DEPTH)
@@ -73,16 +130,11 @@ fn show_node(ui: &mut egui::Ui, label: &str, value: &Value, path: &mut Vec<PathS
         scalar => {
             let row = ui
                 .horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!("{label}:"))
-                            .monospace()
-                            .strong(),
-                    );
-                    ui.label(
-                        egui::RichText::new(scalar.to_string())
-                            .monospace()
-                            .color(scalar_color(ui, scalar)),
-                    );
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let mut key = code_text(&label.text(), label.color(&palette));
+                    append_code(&mut key, ": ", palette.text);
+                    ui.label(key);
+                    ui.label(code_text(&scalar.to_string(), scalar_color(ui, scalar)));
                 })
                 .response
                 .interact(egui::Sense::click());
@@ -96,7 +148,7 @@ fn show_children(ui: &mut egui::Ui, value: &Value, path: &mut Vec<PathSegment>) 
         Value::Object(map) => {
             for (key, child) in map.iter().take(MAX_CHILDREN_SHOWN) {
                 path.push(PathSegment::Key(key.clone()));
-                show_node(ui, key, child, path);
+                show_node(ui, &NodeLabel::Key(key), child, path);
                 path.pop();
             }
             map.len()
@@ -104,7 +156,7 @@ fn show_children(ui: &mut egui::Ui, value: &Value, path: &mut Vec<PathSegment>) 
         Value::Array(items) => {
             for (index, child) in items.iter().enumerate().take(MAX_CHILDREN_SHOWN) {
                 path.push(PathSegment::Index(index));
-                show_node(ui, &format!("[{index}]"), child, path);
+                show_node(ui, &NodeLabel::Index(index), child, path);
                 path.pop();
             }
             items.len()

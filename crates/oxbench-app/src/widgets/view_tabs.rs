@@ -96,3 +96,67 @@ fn paint_selected_segment(painter: &egui::Painter, rect: egui::Rect, palette: &P
     painter.add(shadow.as_shape(rect, 8.0));
     painter.rect_filled(rect, 8, palette.button);
 }
+
+const SMALL_TAB_HEIGHT: f32 = 28.0;
+const SMALL_TAB_PADDING_X: f32 = 10.0;
+
+/// Compact tabs for a card's title bar: the chosen one is tinted, the rest are plain text.
+pub fn show_small_tabs<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    current: &mut T,
+    options: &[(T, &str)],
+) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    for (value, label) in options {
+        if show_small_tab(ui, label, *current == *value).clicked() {
+            *current = *value;
+        }
+    }
+}
+
+/// One compact tab, or an on/off toggle when used alone.
+pub fn show_small_tab(ui: &mut egui::Ui, label: &str, is_selected: bool) -> egui::Response {
+    let palette = Palette::of(ui);
+    let weight = if is_selected {
+        Weight::Semibold
+    } else {
+        Weight::Medium
+    };
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        text_font(12.5, weight),
+        egui::Color32::PLACEHOLDER,
+    );
+    let size = egui::vec2(
+        galley.size().x + SMALL_TAB_PADDING_X * 2.0,
+        SMALL_TAB_HEIGHT,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Tab, true, is_selected, label));
+    if ui.is_rect_visible(rect) {
+        let fill = if is_selected {
+            palette.accent_soft
+        } else if response.hovered() {
+            palette.hover_tint
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 6, fill);
+        if is_selected && palette.is_dark {
+            painter.rect_stroke(
+                rect,
+                6,
+                egui::Stroke::new(1.0, palette.accent_border),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let color = if is_selected {
+            palette.accent_text
+        } else {
+            palette.text_weak
+        };
+        painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

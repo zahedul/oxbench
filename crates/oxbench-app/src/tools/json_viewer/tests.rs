@@ -1,5 +1,6 @@
 //! Drives the JSON Viewer headlessly with clicks and typing.
 
+use eframe::egui;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -9,7 +10,9 @@ use crate::style::install_style;
 use crate::tool::Tool;
 
 fn open_viewer() -> Harness<'static, JsonViewer> {
+    // About the content area of a 1280-point-wide window, beside the sidebar.
     let mut harness = Harness::builder()
+        .with_size(egui::vec2(1000.0, 720.0))
         .with_context_setup(install_style)
         .build_ui_state(
             |ui, viewer: &mut JsonViewer| viewer.ui(ui),
@@ -53,7 +56,8 @@ fn typing_valid_json_shows_formatted_output_and_stats() {
         r#"{"b":1,"a":[true,null]}"#,
     );
     harness.run();
-    harness.get_by_label_contains("Valid JSON · 1 objects · 1 arrays · 3 values · depth 3");
+    harness.get_by_label("Valid JSON");
+    harness.get_by_label("1 objects · 1 arrays · 3 values · depth 3");
     assert_eq!(
         output_text(&harness),
         "{\n  \"b\": 1,\n  \"a\": [\n    true,\n    null\n  ]\n}"
@@ -70,12 +74,12 @@ fn invalid_json_reports_line_and_column() {
 #[test]
 fn sample_then_format_input_rewrites_the_input() {
     let mut harness = open_viewer();
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
-    harness.get_by_label_contains("Minify").click();
+    harness.get_by_label("Minify").click();
     harness.run();
     assert!(!harness.state().input.contains('\n'));
-    harness.get_by_label_contains("Format").click();
+    harness.get_by_label("Format").click();
     harness.run();
     assert!(harness.state().input.starts_with("{\n  \"id\": 42,"));
 }
@@ -102,7 +106,7 @@ fn tree_shows_nodes_and_finds_values() {
     let mut harness = open_viewer_with(SAMPLE_JSON);
     harness.get_by_label("Tree").click();
     harness.run();
-    harness.get_by_label("roles  [2 items]");
+    harness.get_by_label("roles Array · 2 items");
     harness.get_by_label("\"Ada Lovelace\"");
 
     type_into(&mut harness, Role::TextInput, "london");
@@ -155,8 +159,32 @@ fn schema_confirms_a_match() {
 #[test]
 fn clear_empties_the_input() {
     let mut harness = open_viewer_with(SAMPLE_JSON);
-    harness.get_by_label_contains("Clear").click();
+    harness.get_by_label("Clear").click();
     harness.run();
     assert_eq!(harness.state().input, "");
     harness.get_by_label("Paste JSON or a raw HTTP response on the left.");
+}
+
+#[test]
+fn input_and_output_cards_show_size_and_shape() {
+    let harness = open_viewer_with(SAMPLE_JSON);
+    harness.get_by_label("Output");
+    let size = format!("{} bytes", SAMPLE_JSON.len());
+    // Once in the input card's title bar and once in the footer.
+    assert_eq!(harness.get_all_by_label(&size).count(), 2);
+    harness.get_by_label(&format!("{} lines", SAMPLE_JSON.lines().count()));
+}
+
+#[test]
+fn command_enter_formats_the_input() {
+    let mut harness = open_viewer_with(r#"{"a":1}"#);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().input, "{\n  \"a\": 1\n}");
+}
+
+#[test]
+fn invalid_json_shows_a_red_pill() {
+    let harness = open_viewer_with("{");
+    harness.get_by_label("Invalid JSON");
 }

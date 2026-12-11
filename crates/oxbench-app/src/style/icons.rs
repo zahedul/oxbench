@@ -13,7 +13,6 @@ pub fn icon_text(icon: &str) -> RichText {
 pub const ARROW_SQUARE_OUT: &str = "\u{E5DE}";
 pub const ARROWS_CLOCKWISE: &str = "\u{E094}";
 pub const ARROWS_LEFT_RIGHT: &str = "\u{E0A0}";
-pub const ARROWS_IN: &str = "\u{E530}";
 pub const CARET_DOWN: &str = "\u{E136}";
 pub const CARET_RIGHT: &str = "\u{E13A}";
 pub const BRACKETS_CURLY: &str = "\u{E860}";
@@ -34,7 +33,6 @@ pub const GIT_DIFF: &str = "\u{E27C}";
 pub const HASH: &str = "\u{E2A2}";
 pub const KEY: &str = "\u{E2D6}";
 pub const LOCK_KEY: &str = "\u{E2FE}";
-pub const MAGIC_WAND: &str = "\u{E6B6}";
 pub const MAGNIFYING_GLASS: &str = "\u{E30C}";
 pub const MOON: &str = "\u{E330}";
 pub const NETWORK: &str = "\u{EDDE}";
