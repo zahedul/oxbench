@@ -17,6 +17,7 @@ pub mod pill;
 pub mod search_button;
 pub mod search_field;
 pub mod section_title;
+pub mod slider;
 pub mod status;
 pub mod strength_meter;
 pub mod tool_header;

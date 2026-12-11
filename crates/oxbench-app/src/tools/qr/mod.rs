@@ -24,6 +24,7 @@ use crate::widgets::form::{
 use crate::widgets::icon_button::primary_button;
 use crate::widgets::input_row::show_secret_field;
 use crate::widgets::section_title::show_section_title;
+use crate::widgets::slider::show_labelled_slider;
 use crate::widgets::status::{StatusTone, show_status};
 use crate::widgets::view_tabs::show_small_tabs;
 use preview::{show_preview, to_color_image};
@@ -148,10 +149,14 @@ impl QrGenerator {
             ui.add_space(6.0);
             self.show_colours(ui);
             ui.add_space(6.0);
-            let label = show_row_label(ui, "Margin");
-            let _ = ui
-                .add(egui::Slider::new(&mut self.quiet_zone, 0..=MAX_QUIET_ZONE).suffix(" modules"))
-                .labelled_by(label.id);
+            let margin = format!("{} modules", self.quiet_zone);
+            show_labelled_slider(
+                ui,
+                "Margin",
+                &mut self.quiet_zone,
+                0..=MAX_QUIET_ZONE,
+                &margin,
+            );
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(

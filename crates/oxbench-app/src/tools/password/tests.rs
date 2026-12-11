@@ -33,18 +33,20 @@ fn starts_with_a_strong_password() {
     let harness = open_generator();
     let password = generated(&harness);
     assert_eq!(password.chars().count(), 20);
-    harness.get_by_label("Strength: Very strong");
-    harness.get_by_label("About 130 bits of randomness.");
+    harness.get_by_label("Very strong");
+    harness.get_by_label("≈ 130 bits of entropy");
 }
 
 #[test]
 fn regenerate_and_options_make_new_passwords() {
     let mut harness = open_generator();
     let first = generated(&harness);
-    harness.get_by_label_contains("Regenerate").click();
+    harness.get_by_label("Generate").click();
     harness.run();
     assert_ne!(generated(&harness), first);
-    harness.get_by_label("!#$%").click();
+    assert_eq!(harness.state().history, vec![first]);
+    harness.get_by_label("Copy earlier 1");
+    harness.get_by_label("Symbols (!@#$…)").click();
     harness.run();
     assert!(generated(&harness).chars().all(char::is_alphanumeric));
 }
@@ -71,7 +73,7 @@ fn makes_passphrases() {
     assert_eq!(harness.state().mode, Mode::Passphrase);
     let phrase = generated(&harness);
     assert_eq!(phrase.split('-').count(), 5);
-    harness.get_by_label("About 65 bits of randomness.");
+    harness.get_by_label("≈ 65 bits of entropy");
     " ".clone_into(&mut harness.state_mut().passphrase.separator);
     harness.run();
     assert_eq!(generated(&harness).split(' ').count(), 5);
@@ -83,7 +85,7 @@ fn rates_a_typed_password() {
     harness.get_by_label("Looks for words, names, dates, keyboard runs and repeats.");
     "password1".clone_into(&mut harness.state_mut().check_input);
     harness.run();
-    assert_eq!(harness.query_all_by_label("Strength: Very weak").count(), 1);
+    assert_eq!(harness.query_all_by_label("Very weak").count(), 1);
     harness.get_by_label_contains("common password");
 }
 
