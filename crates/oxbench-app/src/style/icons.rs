@@ -17,6 +17,7 @@ pub const CARET_RIGHT: &str = "\u{E13A}";
 pub const BRACKETS_CURLY: &str = "\u{E860}";
 pub const CHECK_CIRCLE: &str = "\u{E184}";
 pub const CIRCLE_HALF: &str = "\u{E18C}";
+pub const CLIPBOARD_TEXT: &str = "\u{E198}";
 pub const CLOCK: &str = "\u{E19A}";
 pub const COPY: &str = "\u{E1CA}";
 pub const DICE_FIVE: &str = "\u{E1EE}";

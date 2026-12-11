@@ -4,7 +4,7 @@ use eframe::egui::{self, PopupCloseBehavior, RectAlign};
 
 use super::ShellAction;
 use crate::APP_NAME;
-use crate::desktop::{DesktopStatus, IS_MENU_BAR_SUPPORTED, shortcut_label};
+use crate::desktop::{DesktopStatus, IS_MENU_BAR_SUPPORTED, save_shortcut_label, shortcut_label};
 use crate::settings::Settings;
 use crate::style::fonts::semibold_family;
 use crate::style::icons;
@@ -67,7 +67,10 @@ fn show_desktop_section(
         &mut settings.is_global_shortcut_enabled,
         format!("Global shortcut {shortcut}"),
     );
-    ui.weak(format!("Brings {APP_NAME} to the front from any app."));
+    ui.weak(format!(
+        "Brings {APP_NAME} to the front from any app. {} saves the clipboard to Saved Clips.",
+        save_shortcut_label(ui.ctx())
+    ));
     if let Some(problem) = &view.desktop.shortcut_problem {
         show_status(ui, StatusTone::Warning, problem);
     }

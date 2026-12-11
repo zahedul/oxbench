@@ -22,6 +22,7 @@ pub enum ToolId {
     QrGenerator,
     LoremIpsum,
     KeyPair,
+    SavedClips,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,7 +61,7 @@ impl Category {
 
 impl ToolId {
     /// In the order the home screen lists them.
-    pub const ALL: [ToolId; 13] = [
+    pub const ALL: [ToolId; 14] = [
         ToolId::JsonViewer,
         ToolId::EpochConverter,
         ToolId::JwtDecoder,
@@ -68,6 +69,7 @@ impl ToolId {
         ToolId::PasswordGenerator,
         ToolId::Bcrypt,
         ToolId::KeyPair,
+        ToolId::SavedClips,
         ToolId::IdGenerator,
         ToolId::RandomString,
         ToolId::QrGenerator,
@@ -191,6 +193,25 @@ impl ToolId {
                 "Placeholder text and fake data",
                 &["lorem", "ipsum", "placeholder", "dummy", "fake", "text"],
             ),
+            ToolId::SavedClips => (
+                "Saved Clips",
+                Category::Security,
+                "Keep passwords, tokens and links someone sent you",
+                &[
+                    "clipboard",
+                    "clip",
+                    "paste",
+                    "save",
+                    "credential",
+                    "password",
+                    "secret",
+                    "token",
+                    "link",
+                    "url",
+                    "snippet",
+                    "keychain",
+                ],
+            ),
             ToolId::KeyPair => (
                 "Key Pair Generator",
                 Category::Security,
@@ -230,6 +251,7 @@ impl ToolId {
             ToolId::PasswordGenerator => "\u{2022}\u{2022}",
             ToolId::Bcrypt => "$2",
             ToolId::KeyPair => "RSA",
+            ToolId::SavedClips => "Cp",
             ToolId::IdGenerator => "ID",
             ToolId::RandomString => "x7",
             ToolId::QrGenerator => "QR",
@@ -254,6 +276,7 @@ impl ToolId {
             ToolId::QrGenerator => icons::QR_CODE,
             ToolId::LoremIpsum => icons::PARAGRAPH,
             ToolId::KeyPair => icons::KEY,
+            ToolId::SavedClips => icons::CLIPBOARD_TEXT,
         }
     }
 }

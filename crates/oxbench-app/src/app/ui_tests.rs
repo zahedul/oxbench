@@ -6,6 +6,7 @@ use egui_kittest::kittest::Queryable;
 
 use super::OxbenchApp;
 use crate::registry::ToolId;
+use crate::tools::saved_clips::queue_capture;
 use crate::update_check::{UpdateChecker, UpdateStatus};
 
 fn launch() -> Harness<'static, OxbenchApp> {
@@ -378,6 +379,20 @@ fn render_step_eight_tools(
     }
     harness.run();
     save_render(harness, output_dir, &format!("keypair-{theme_name}"));
+
+    harness.state_mut().workspace.open_tool(ToolId::SavedClips);
+    harness.run();
+    for capture in [
+        "https://staging.example.com/login",
+        "Meeting notes: ship the redesign on Friday",
+        "postgres://app:s3cret@db.internal:5432/app",
+    ] {
+        queue_capture(&harness.ctx, Ok(capture.to_owned()));
+    }
+    harness.run();
+    harness.get_by_label("Done").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("saved-clips-{theme_name}"));
 }
 
 fn save_render(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, name: &str) {

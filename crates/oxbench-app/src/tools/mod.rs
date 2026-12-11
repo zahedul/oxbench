@@ -10,6 +10,7 @@ mod lorem;
 mod password;
 mod qr;
 mod random_string;
+pub mod saved_clips;
 mod text_compare;
 
 use crate::registry::ToolId;
@@ -26,6 +27,7 @@ use lorem::LoremIpsum;
 use password::PasswordGenerator;
 use qr::QrGenerator;
 use random_string::RandomStringGenerator;
+use saved_clips::SavedClips;
 use text_compare::TextCompare;
 
 pub fn create_tool(id: ToolId) -> Box<dyn Tool> {
@@ -43,5 +45,6 @@ pub fn create_tool(id: ToolId) -> Box<dyn Tool> {
         ToolId::QrGenerator => Box::new(QrGenerator::default()),
         ToolId::LoremIpsum => Box::new(LoremIpsum::default()),
         ToolId::KeyPair => Box::new(KeyPairGenerator::default()),
+        ToolId::SavedClips => Box::new(SavedClips::default()),
     }
 }

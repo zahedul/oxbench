@@ -18,6 +18,7 @@ use crate::style::palette::Palette;
 use crate::style::window::match_window_theme;
 use crate::tool::Tool;
 use crate::tools::create_tool;
+use crate::tools::saved_clips::{queue_capture, read_clipboard_text};
 use crate::update_check::{UpdateChecker, UpdateStatus};
 use crate::widgets::card::show_card;
 use crate::workspace::Workspace;
@@ -99,6 +100,10 @@ impl OxbenchApp {
             match event {
                 // The window was already raised when the event arrived.
                 DesktopEvent::Show => {}
+                DesktopEvent::SaveClipboard => {
+                    queue_capture(ctx, read_clipboard_text());
+                    actions.push(ShellAction::OpenTool(ToolId::SavedClips));
+                }
                 DesktopEvent::OpenTool(id) => actions.push(ShellAction::OpenTool(id)),
                 DesktopEvent::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }

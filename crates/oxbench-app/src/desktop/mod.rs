@@ -13,12 +13,14 @@ use crate::settings::Settings;
 use global_shortcut::GlobalShortcut;
 use menu_bar::MenuBarIcon;
 
-pub use global_shortcut::shortcut_label;
+pub use global_shortcut::{save_shortcut_label, shortcut_label};
 pub use menu_bar::IS_MENU_BAR_SUPPORTED;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DesktopEvent {
     Show,
+    /// Save the clipboard into Saved Clips.
+    SaveClipboard,
     OpenTool(ToolId),
     Quit,
 }
