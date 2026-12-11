@@ -270,7 +270,7 @@ fn render_screenshots() {
 
         harness.state_mut().workspace.open_tool(ToolId::JwtDecoder);
         harness.run();
-        harness.get_by_label_contains("Sample").click();
+        harness.get_by_label("Load sample").click();
         harness.run();
         save_render(&mut harness, &output_dir, &format!("jwt-{theme_name}"));
         harness

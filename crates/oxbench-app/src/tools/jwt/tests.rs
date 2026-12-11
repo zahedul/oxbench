@@ -45,7 +45,7 @@ fn set_inputs(harness: &mut Harness<'static, JwtDecoder>, token: &str, key: &str
 }
 
 fn load_sample(harness: &mut Harness<'static, JwtDecoder>) {
-    harness.get_by_label_contains("Sample").click();
+    harness.get_by_label("Load sample").click();
     harness.run();
 }
 
@@ -63,8 +63,9 @@ fn sample_decodes_and_verifies() {
     load_sample(&mut harness);
     assert_eq!(harness.state().token_input, SAMPLE_TOKEN);
     assert_eq!(harness.state().key_input, SAMPLE_SECRET);
-    harness.get_by_label("Signature verified.");
-    harness.get_by_label_contains("Active · expires in 76 years · Friday, 1 January 2100");
+    harness.get_by_label("Signature valid");
+    harness.get_by_label("Active · expires in 76 years");
+    harness.get_by_label("Fri, 01 Jan 2100, 00:00:00 UTC");
     harness.get_by_label("Ada Lovelace");
     harness.get_by_label("name · Name");
     harness.get_by_label(r#"["admin","editor"]"#);
@@ -96,7 +97,7 @@ fn a_base64_secret_needs_the_option() {
     harness.get_by_label("Secret is Base64").click();
     harness.run();
     assert_eq!(harness.state().secret_encoding, SecretEncoding::Base64);
-    harness.get_by_label("Signature verified.");
+    harness.get_by_label("Signature valid");
 }
 
 #[test]
@@ -118,7 +119,7 @@ fn a_token_without_exp_never_expires() {
     let mut harness = open_decoder();
     set_inputs(&mut harness, NO_EXPIRY_TOKEN, "your-256-bit-secret");
     harness.get_by_label("No expiry: the token has no exp claim.");
-    harness.get_by_label("Signature verified.");
+    harness.get_by_label("Signature valid");
     harness.get_by_label_contains("1516239022 · Thursday, 18 January 2018");
 }
 
@@ -127,7 +128,7 @@ fn public_key_algorithms_ask_for_a_key() {
     let mut harness = open_decoder();
     set_inputs(&mut harness, RS256_TOKEN, "");
     harness.get_by_label("RS256 uses a public key: PEM, JWK or JWK Set.");
-    assert!(harness.query_by_label("Signature verified.").is_none());
+    assert!(harness.query_by_label("Signature valid").is_none());
     set_inputs(&mut harness, RS256_TOKEN, "not a key");
     harness.get_by_label_contains("RS256 accepts");
 }
@@ -151,7 +152,7 @@ fn malformed_tokens_show_the_reason() {
 fn clear_empties_both_inputs() {
     let mut harness = open_decoder();
     load_sample(&mut harness);
-    harness.get_by_label_contains("Clear").click();
+    harness.get_by_label("Clear").click();
     harness.run();
     assert_eq!(harness.state().token_input, "");
     assert_eq!(harness.state().key_input, "");
@@ -171,10 +172,10 @@ fn colors_each_token_part() {
         colors,
         [
             DARK.error,
-            DARK.text_weak,
-            DARK.accent,
-            DARK.text_weak,
-            DARK.syntax_string
+            DARK.text_faint,
+            DARK.syntax_string,
+            DARK.text_faint,
+            DARK.syntax_key
         ]
     );
     assert_eq!(job.text, "aa.bb.cc");

@@ -17,15 +17,17 @@ use oxbench_core::{CoreError, CoreResult};
 
 use crate::cached::Cached;
 use crate::clock::Clock;
-use crate::style::icons;
+use crate::style::palette::Palette;
 use crate::tool::Tool;
-use crate::widgets::card::show_card;
-use crate::widgets::code_editor::show_code_block;
-use crate::widgets::copy_button::show_copy_button;
-use crate::widgets::icon_button::icon_label_button;
-use crate::widgets::pane_header::show_pane_header;
+use crate::widgets::card::card_frame;
+use crate::widgets::chip::show_switch;
+use crate::widgets::copy_button::show_copy_text_button;
+use crate::widgets::form::show_row_label;
+use crate::widgets::icon_button::primary_button;
+use crate::widgets::json_highlight::show_json_block;
+use crate::widgets::pill::{PillTone, show_tone_pill};
+use crate::widgets::section_title::show_section_title;
 use crate::widgets::status::{StatusTone, show_status};
-use crate::widgets::tool_header::show_tool_header;
 use crate::widgets::value_list::{ValueRow, show_value_list};
 use token_editor::show_token_editor;
 
@@ -37,6 +39,11 @@ const SAMPLE_SECRET: &str = "oxbench-sample-secret";
 
 const MIN_BODY_HEIGHT: f32 = 160.0;
 const KEY_EDITOR_ROWS: usize = 6;
+const CARD_GAP: f32 = 16.0;
+const TOKEN_SHARE: f32 = 0.5;
+const MIN_TOKEN_WIDTH: f32 = 340.0;
+const FIELD_HEIGHT: f32 = 40.0;
+const TITLE_ROW_HEIGHT: f32 = 28.0;
 
 /// A decoded token with everything the right-hand pane shows, computed once per token.
 struct DecodedView {
@@ -114,95 +121,93 @@ impl JwtDecoder {
         self.verification = Some(Cached { key, value });
     }
 
-    fn show_header(&mut self, ui: &mut egui::Ui) {
-        show_tool_header(
-            ui,
-            |_| {},
-            |ui| {
-                if ui.add(icon_label_button(icons::ERASER, "Clear")).clicked() {
-                    self.token_input.clear();
-                    self.key_input.clear();
-                }
-                if ui
-                    .add(icon_label_button(icons::CLIPBOARD_TEXT, "Sample"))
-                    .on_hover_text("Load an HS256 token and its secret")
-                    .clicked()
-                {
-                    SAMPLE_TOKEN.clone_into(&mut self.token_input);
-                    SAMPLE_SECRET.clone_into(&mut self.key_input);
-                    self.secret_encoding = SecretEncoding::Text;
-                }
-            },
-        );
+    fn load_sample(&mut self) {
+        SAMPLE_TOKEN.clone_into(&mut self.token_input);
+        SAMPLE_SECRET.clone_into(&mut self.key_input);
+        self.secret_encoding = SecretEncoding::Text;
     }
 
-    fn show_token_pane(&mut self, ui: &mut egui::Ui) {
-        show_pane_header(ui, "Encoded token", |_| {});
-        show_token_editor(ui, &mut self.token_input);
-        ui.add_space(6.0);
-        if self.token_input.trim().is_empty() {
-            show_status(ui, StatusTone::Neutral, "Paste a token to decode it.");
-        } else if let Some(Cached {
-            value: Err(error), ..
-        }) = &self.decoded
-        {
-            show_status(ui, StatusTone::Error, &error.to_string());
-        }
-        ui.add_space(12.0);
-        self.show_verify_card(ui);
+    fn show_token_card(&mut self, ui: &mut egui::Ui) {
+        let palette = Palette::of(ui);
+        let algorithm = self
+            .decoded_view()
+            .and_then(|view| view.jwt.algorithm.clone());
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            show_title_row(ui, "JWT token", |ui| {
+                let note = algorithm
+                    .as_deref()
+                    .map_or("Paste a token to decode".to_owned(), |name| {
+                        format!("Signed with {name}")
+                    });
+                ui.label(
+                    egui::RichText::new(note)
+                        .size(12.0)
+                        .color(palette.text_weak),
+                );
+            });
+            ui.add_space(10.0);
+            show_token_editor(ui, &mut self.token_input);
+            ui.add_space(10.0);
+            if self.token_input.trim().is_empty() {
+                ui.weak("Paste a token to decode it.");
+            } else if let Some(Cached {
+                value: Err(error), ..
+            }) = &self.decoded
+            {
+                show_status(ui, StatusTone::Error, &error.to_string());
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    show_tone_pill(ui, "Header", PillTone::Error);
+                    show_tone_pill(ui, "Payload", PillTone::Success);
+                    show_tone_pill(ui, "Signature", PillTone::Neutral);
+                });
+            }
+            ui.add_space(10.0);
+            let mut is_sample_clicked = false;
+            let mut is_clear_clicked = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                is_sample_clicked = ui
+                    .add(primary_button(ui, "Load sample"))
+                    .on_hover_text("Load an HS256 token and its secret")
+                    .clicked();
+                is_clear_clicked = ui.button("Clear").clicked();
+            });
+            if is_sample_clicked {
+                self.load_sample();
+            }
+            if is_clear_clicked {
+                self.token_input.clear();
+                self.key_input.clear();
+            }
+        });
     }
 
     fn show_verify_card(&mut self, ui: &mut egui::Ui) {
+        let palette = Palette::of(ui);
         let algorithm = self
             .decoded_view()
             .map(|view| view.jwt.algorithm.clone().unwrap_or_default());
-        show_card(ui, "Verify signature", |ui| {
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            show_section_title(ui, "Verify signature");
+            ui.add_space(4.0);
             let Some(algorithm) = algorithm else {
                 ui.weak("Decode a token to check its signature.");
                 return;
             };
+            let verification = self.verification.as_ref().map(|cached| &cached.value);
             let Some(key_kind) = key_kind_for(&algorithm) else {
-                show_verification(
-                    ui,
-                    self.verification.as_ref().map(|cached| &cached.value),
-                    "",
-                );
+                show_verification(ui, verification, "", &algorithm);
                 return;
             };
             match key_kind {
-                KeyKind::Secret => {
-                    ui.weak(format!("{algorithm} uses a shared secret."));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.key_input)
-                            .id_salt("jwt_secret")
-                            .font(egui::TextStyle::Monospace)
-                            .hint_text("Secret")
-                            .desired_width(f32::INFINITY),
-                    );
-                    let mut is_base64 = self.secret_encoding == SecretEncoding::Base64;
-                    if ui.checkbox(&mut is_base64, "Secret is Base64").changed() {
-                        self.secret_encoding = if is_base64 {
-                            SecretEncoding::Base64
-                        } else {
-                            SecretEncoding::Text
-                        };
-                    }
-                }
-                KeyKind::PublicKey => {
-                    ui.weak(format!(
-                        "{algorithm} uses a public key: PEM, JWK or JWK Set."
-                    ));
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.key_input)
-                            .id_salt("jwt_public_key")
-                            .code_editor()
-                            .hint_text("-----BEGIN PUBLIC KEY-----")
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(KEY_EDITOR_ROWS),
-                    );
-                }
+                KeyKind::Secret => self.show_secret_field(ui, &algorithm),
+                KeyKind::PublicKey => self.show_public_key_field(ui, &algorithm),
             }
-            ui.add_space(4.0);
             if self.key_input.trim().is_empty() {
                 return;
             }
@@ -210,45 +215,109 @@ impl JwtDecoder {
                 KeyKind::Secret => "Signature does not match this secret.",
                 KeyKind::PublicKey => "Signature does not match this key.",
             };
-            show_verification(
-                ui,
-                self.verification.as_ref().map(|cached| &cached.value),
-                wrong_key_message,
-            );
+            let verification = self.verification.as_ref().map(|cached| &cached.value);
+            ui.add_space(4.0);
+            show_verification(ui, verification, wrong_key_message, &algorithm);
         });
     }
 
-    fn show_decoded_pane(&self, ui: &mut egui::Ui) {
+    fn show_secret_field(&mut self, ui: &mut egui::Ui, algorithm: &str) {
+        let label = show_row_label(ui, &format!("Secret ({algorithm})"));
+        let _ = ui
+            .add_sized(
+                [ui.available_width(), FIELD_HEIGHT],
+                egui::TextEdit::singleline(&mut self.key_input)
+                    .id_salt("jwt_secret")
+                    .font(egui::TextStyle::Monospace)
+                    .hint_text("The shared secret")
+                    .align(egui::Align2::LEFT_CENTER),
+            )
+            .labelled_by(label.id);
+        let mut is_base64 = self.secret_encoding == SecretEncoding::Base64;
+        if show_switch(ui, &mut is_base64, "Secret is Base64") {
+            self.secret_encoding = if is_base64 {
+                SecretEncoding::Base64
+            } else {
+                SecretEncoding::Text
+            };
+        }
+    }
+
+    fn show_public_key_field(&mut self, ui: &mut egui::Ui, algorithm: &str) {
+        let label = show_row_label(ui, &format!("Public key ({algorithm})"));
+        let _ = ui
+            .add(
+                egui::TextEdit::multiline(&mut self.key_input)
+                    .id_salt("jwt_public_key")
+                    .code_editor()
+                    .hint_text("-----BEGIN PUBLIC KEY-----")
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(KEY_EDITOR_ROWS),
+            )
+            .labelled_by(label.id);
+        ui.label(
+            egui::RichText::new(format!(
+                "{algorithm} uses a public key: PEM, JWK or JWK Set."
+            ))
+            .size(12.0)
+            .color(Palette::of(ui).text_faint),
+        );
+    }
+
+    fn show_decoded_cards(&self, ui: &mut egui::Ui) {
+        let palette = Palette::of(ui);
         let Some(view) = self.decoded_view() else {
-            show_pane_header(ui, "Decoded", |_| {});
-            ui.weak("The header, payload and claims appear here.");
+            card_frame(&palette).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                show_section_title(ui, "Decoded");
+                ui.add_space(8.0);
+                ui.weak("The header, payload and claims appear here.");
+            });
             return;
         };
-        if let Payload::Json(payload) = &view.jwt.payload {
-            show_timing(ui, payload, self.clock);
-            ui.add_space(8.0);
+        show_json_card(ui, "Header", "JOSE", "Copy header", &view.header_json);
+        let payload_note = if view.claims.is_empty() {
+            "Text"
+        } else {
+            "Claims"
+        };
+        let is_json = matches!(view.jwt.payload, Payload::Json(_));
+        if is_json {
+            show_json_card(
+                ui,
+                "Payload",
+                payload_note,
+                "Copy payload",
+                &view.payload_text,
+            );
+        } else {
+            show_text_card(
+                ui,
+                "Payload",
+                payload_note,
+                "Copy payload",
+                &view.payload_text,
+            );
         }
-        show_pane_header(ui, "Header", |ui| {
-            show_copy_button(ui, "Copy header", &view.header_json);
-        });
-        show_code_block(ui, "jwt_header", &view.header_json);
-        ui.add_space(8.0);
-        show_pane_header(ui, "Payload", |ui| {
-            show_copy_button(ui, "Copy payload", &view.payload_text);
-        });
-        show_code_block(ui, "jwt_payload", &view.payload_text);
+        let Payload::Json(payload) = &view.jwt.payload else {
+            return;
+        };
+        let now = self.clock.now();
+        show_time_card(ui, payload, &view.claims, now);
         if view.claims.is_empty() {
             return;
         }
-        ui.add_space(8.0);
-        show_pane_header(ui, "Claims", |_| {});
-        let now = self.clock.now();
-        let rows: Vec<ValueRow> = view
-            .claims
-            .iter()
-            .map(|claim| describe_claim_row(claim, now))
-            .collect();
-        show_value_list(ui, &rows);
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            show_section_title(ui, "All claims");
+            ui.add_space(8.0);
+            let rows: Vec<ValueRow> = view
+                .claims
+                .iter()
+                .map(|claim| describe_claim_row(claim, now))
+                .collect();
+            show_value_list(ui, &rows);
+        });
     }
 }
 
@@ -256,18 +325,30 @@ impl Tool for JwtDecoder {
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.refresh_decoded();
         self.refresh_verification();
-        self.show_header(ui);
-        let body_height = ui.available_height().max(MIN_BODY_HEIGHT);
-        ui.allocate_ui(egui::vec2(ui.available_width(), body_height), |ui| {
-            ui.columns(2, |columns| {
+        let height = ui.available_height().max(MIN_BODY_HEIGHT);
+        let left_width = ((ui.available_width() - CARD_GAP) * TOKEN_SHARE).max(MIN_TOKEN_WIDTH);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            ui.allocate_ui(egui::vec2(left_width, height), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("jwt_token_pane")
-                    .auto_shrink(false)
-                    .show(&mut columns[0], |ui| self.show_token_pane(ui));
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = CARD_GAP;
+                            self.show_token_card(ui);
+                            self.show_verify_card(ui);
+                        });
+                    });
+            });
+            ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("jwt_decoded_pane")
-                    .auto_shrink(false)
-                    .show(&mut columns[1], |ui| self.show_decoded_pane(ui));
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = CARD_GAP;
+                            self.show_decoded_cards(ui);
+                        });
+                    });
             });
         });
         // Text typed this frame is decoded on the next one, so ask for it straight away.
@@ -279,6 +360,89 @@ impl Tool for JwtDecoder {
             ui.ctx().request_repaint();
         }
     }
+}
+
+fn show_card_title_row(ui: &mut egui::Ui, title: &str, note: &str, copy_label: &str, text: &str) {
+    let palette = Palette::of(ui);
+    show_title_row(ui, title, |ui| {
+        show_copy_text_button(ui, copy_label, text);
+        ui.label(
+            egui::RichText::new(note)
+                .size(12.0)
+                .color(palette.text_weak),
+        );
+    });
+}
+
+/// The card title on the left and `add_right` laid out from the right, in one short row.
+fn show_title_row(ui: &mut egui::Ui, title: &str, add_right: impl FnOnce(&mut egui::Ui)) {
+    let size = egui::vec2(ui.available_width(), TITLE_ROW_HEIGHT);
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            show_section_title(ui, title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_right);
+        },
+    );
+}
+
+fn show_json_card(ui: &mut egui::Ui, title: &str, note: &str, copy_label: &str, json: &str) {
+    let palette = Palette::of(ui);
+    card_frame(&palette).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        show_card_title_row(ui, title, note, copy_label, json);
+        ui.add_space(8.0);
+        show_json_block(ui, json);
+    });
+}
+
+fn show_text_card(ui: &mut egui::Ui, title: &str, note: &str, copy_label: &str, text: &str) {
+    let palette = Palette::of(ui);
+    card_frame(&palette).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        show_card_title_row(ui, title, note, copy_label, text);
+        ui.add_space(8.0);
+        ui.add(
+            egui::Label::new(egui::RichText::new(text).monospace().color(palette.text))
+                .selectable(true)
+                .wrap(),
+        );
+    });
+}
+
+/// The time claims with readable dates, then whether the token is usable now.
+fn show_time_card(ui: &mut egui::Ui, payload: &Value, claims: &[ClaimRow], now: DateTime<Utc>) {
+    let palette = Palette::of(ui);
+    let rows: Vec<ValueRow> = claims
+        .iter()
+        .filter_map(|claim| {
+            let time = claim.time?;
+            let label = match claim.meaning {
+                Some(meaning) => format!("{meaning} ({})", claim.name),
+                None => claim.name.clone(),
+            };
+            Some(ValueRow::new(label, format_claim_time(time)).without_copy())
+        })
+        .collect();
+    card_frame(&palette).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        show_section_title(ui, "Time claims");
+        ui.add_space(8.0);
+        if !rows.is_empty() {
+            show_value_list(ui, &rows);
+            ui.add_space(10.0);
+        }
+        let (tone, pill, text) = describe_timing(check_timing(payload, now), now);
+        ui.horizontal_wrapped(|ui| {
+            show_tone_pill(ui, pill, tone);
+            ui.label(
+                egui::RichText::new(text)
+                    .size(12.5)
+                    .color(palette.text_weak),
+            );
+        });
+    });
 }
 
 fn build_view(jwt: DecodedJwt) -> DecodedView {
@@ -304,50 +468,67 @@ fn show_verification(
     ui: &mut egui::Ui,
     result: Option<&CoreResult<bool>>,
     wrong_key_message: &str,
+    algorithm: &str,
 ) {
-    match result {
-        Some(Ok(true)) => show_status(ui, StatusTone::Success, "Signature verified."),
-        Some(Ok(false)) => show_status(ui, StatusTone::Error, wrong_key_message),
+    let palette = Palette::of(ui);
+    let (pill, tone, note) = match result {
+        Some(Ok(true)) => (
+            "Signature valid",
+            PillTone::Success,
+            format!("Verified locally with {algorithm}"),
+        ),
+        Some(Ok(false)) => (
+            "Signature invalid",
+            PillTone::Error,
+            wrong_key_message.to_owned(),
+        ),
         Some(Err(CoreError::InvalidInput(message) | CoreError::InvalidJson { message, .. })) => {
             show_status(ui, StatusTone::Error, message);
+            return;
         }
-        None => {}
-    }
+        None => return,
+    };
+    ui.horizontal_wrapped(|ui| {
+        show_tone_pill(ui, pill, tone);
+        ui.label(
+            egui::RichText::new(note)
+                .size(12.5)
+                .color(palette.text_weak),
+        );
+    });
 }
 
-fn show_timing(ui: &mut egui::Ui, payload: &Value, clock: Clock) {
-    let now = clock.now();
-    let (tone, text) = match check_timing(payload, now) {
+fn format_claim_time(time: DateTime<Utc>) -> String {
+    time.format("%a, %d %b %Y, %H:%M:%S UTC").to_string()
+}
+
+/// The pill and the sentence for whether the token can be used at `now`.
+fn describe_timing(timing: TokenTiming, now: DateTime<Utc>) -> (PillTone, &'static str, String) {
+    match timing {
         TokenTiming::NoExpiry => (
-            StatusTone::Neutral,
+            PillTone::Neutral,
+            "No expiry",
             "No expiry: the token has no exp claim.".to_owned(),
         ),
         TokenTiming::Active { expires_at } => (
-            StatusTone::Success,
-            format!(
-                "Active · expires {} · {}",
-                describe_relative(expires_at, now),
-                format_readable(expires_at.fixed_offset())
-            ),
+            PillTone::Success,
+            "Token active",
+            format!("Active · expires {}", describe_relative(expires_at, now)),
         ),
         TokenTiming::Expired { expired_at } => (
-            StatusTone::Error,
-            format!(
-                "Expired {} · {}",
-                describe_relative(expired_at, now),
-                format_readable(expired_at.fixed_offset())
-            ),
+            PillTone::Error,
+            "Token expired",
+            format!("Expired {}", describe_relative(expired_at, now)),
         ),
         TokenTiming::NotYetValid { valid_from } => (
-            StatusTone::Warning,
+            PillTone::Warning,
+            "Not valid yet",
             format!(
-                "Not valid yet · starts {} · {}",
-                describe_relative(valid_from, now),
-                format_readable(valid_from.fixed_offset())
+                "Not valid yet · starts {}",
+                describe_relative(valid_from, now)
             ),
         ),
-    };
-    show_status(ui, tone, &text);
+    }
 }
 
 fn describe_claim_row(claim: &ClaimRow, now: DateTime<Utc>) -> ValueRow {

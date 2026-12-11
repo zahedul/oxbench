@@ -2,7 +2,25 @@
 
 use eframe::egui::{self, Color32, FontId, text::LayoutJob};
 
+use crate::style::fonts::{Weight, mono_font};
 use crate::style::palette::Palette;
+
+const BLOCK_FONT_SIZE: f32 = 13.0;
+const BLOCK_LINE_HEIGHT: f32 = 22.0;
+
+/// Read-only, selectable JSON with coloured tokens, wrapping to the space it is given.
+pub fn show_json_block(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let palette = Palette::of(ui);
+    let format = code_format(
+        mono_font(BLOCK_FONT_SIZE, Weight::Regular),
+        BLOCK_LINE_HEIGHT,
+        palette.text,
+    );
+    let mut job = highlight_json(text, &palette, &format);
+    job.wrap.max_width = ui.available_width();
+    job.wrap.break_anywhere = true;
+    ui.add(egui::Label::new(job).selectable(true))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Token {
