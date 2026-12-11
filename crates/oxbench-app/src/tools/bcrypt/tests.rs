@@ -79,6 +79,27 @@ fn hashes_in_the_background_and_checks_the_result() {
 }
 
 #[test]
+fn check_it_uses_the_password_that_was_hashed() {
+    let mut harness = open_tool();
+    {
+        let state = harness.state_mut();
+        "hunter2".clone_into(&mut state.hash_input);
+        state.cost = to_usize(MIN_COST);
+    }
+    harness.run();
+    click_button(&mut harness, "Hash");
+    step_until(&mut harness, |state| !state.hash_job.is_running());
+    "hunter3".clone_into(&mut harness.state_mut().hash_input);
+    harness.run();
+    click_button(&mut harness, "Check it");
+    harness.run();
+    assert_eq!(harness.state().verify_password, "hunter2");
+    click_button(&mut harness, "Verify");
+    step_until(&mut harness, |state| !state.verify_job.is_running());
+    harness.get_by_label("The password matches this hash.");
+}
+
+#[test]
 fn verifies_a_known_hash() {
     let mut harness = open_tool();
     verify(&mut harness, "U*U", OPENWALL_HASH);

@@ -26,6 +26,8 @@ use crate::widgets::value_list::{ValueRow, show_value_list};
 const MIN_BODY_HEIGHT: f32 = 160.0;
 
 struct HashOutcome {
+    /// The password that was hashed, which the input field may no longer hold.
+    password: String,
     hash: CoreResult<String>,
     cost: u32,
     elapsed: Duration,
@@ -71,6 +73,7 @@ impl BcryptTool {
             let started = Instant::now();
             let hash = hash_password(&password, cost);
             HashOutcome {
+                password,
                 hash,
                 cost,
                 elapsed: started.elapsed(),
@@ -86,10 +89,10 @@ impl BcryptTool {
         });
     }
 
-    /// Copies the password and its new hash into the verify card.
-    fn check_new_hash(&mut self, hash: &str) {
-        self.verify_password.clone_from(&self.hash_input);
-        hash.clone_into(&mut self.verify_hash);
+    /// Copies the hashed password and its hash into the verify card.
+    fn check_new_hash(&mut self, password: String, hash: String) {
+        self.verify_password = password;
+        self.verify_hash = hash;
         self.verify_job = JobSlot::Idle;
     }
 
@@ -149,7 +152,7 @@ impl BcryptTool {
                         outcome.elapsed.as_millis(),
                         outcome.cost
                     ));
-                    Some(hash.clone())
+                    Some((outcome.password.clone(), hash.clone()))
                 }
                 Err(error) => {
                     show_status(ui, StatusTone::Error, &error.to_string());
@@ -162,7 +165,7 @@ impl BcryptTool {
             }
             JobSlot::Idle | JobSlot::Running(_) => None,
         };
-        let Some(hash) = new_hash else {
+        let Some((password, hash)) = new_hash else {
             return;
         };
         let is_check_clicked = ui
@@ -173,7 +176,7 @@ impl BcryptTool {
             })
             .inner;
         if is_check_clicked {
-            self.check_new_hash(&hash);
+            self.check_new_hash(password, hash);
         }
     }
 
