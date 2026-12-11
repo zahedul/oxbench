@@ -1,6 +1,7 @@
 //! Saved Clips: keep what someone sent you (a password, a token, a link) in the system
 //! keychain, with a label to find it by. The global shortcut saves the clipboard from any app.
 
+mod entry_vault;
 #[cfg(not(test))]
 mod keychain;
 #[cfg(test)]
@@ -128,7 +129,7 @@ impl Default for SavedClips {
 /// Tests never touch the real keychain.
 #[cfg(not(test))]
 fn default_vault() -> Box<dyn ClipVault> {
-    Box::new(vault::SystemVault::default())
+    Box::new(vault::open_system_vault())
 }
 
 #[cfg(test)]

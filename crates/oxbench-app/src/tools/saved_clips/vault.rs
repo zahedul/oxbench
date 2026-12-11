@@ -8,7 +8,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 #[cfg(not(test))]
-pub use super::keychain::SystemVault;
+pub use super::keychain::open_system_vault;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clip {
