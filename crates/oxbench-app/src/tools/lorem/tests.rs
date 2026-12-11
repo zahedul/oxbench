@@ -42,7 +42,7 @@ fn starts_with_three_classic_paragraphs() {
 fn regenerate_writes_new_text() {
     let mut harness = open_lorem();
     let first = output_text(&harness);
-    harness.get_by_label_contains("Regenerate").click();
+    harness.get_by_label("Generate").click();
     harness.run();
     assert_ne!(output_text(&harness), first);
 }
@@ -61,4 +61,17 @@ fn words_and_html_follow_the_options() {
     assert!(text.starts_with("<p>Lorem ipsum"));
     assert!(text.ends_with("</p>"));
     harness.get_by_label_contains("12 words");
+}
+
+#[test]
+fn switches_turn_off_the_opening_and_wrap_in_tags() {
+    let mut harness = open_lorem();
+    harness.get_by_label("Wrap in <p> tags").click();
+    harness.run();
+    assert_eq!(harness.state().format, OutputFormat::Html);
+    harness
+        .get_by_label("Start with \u{201c}Lorem ipsum\u{2026}\u{201d}")
+        .click();
+    harness.run();
+    assert!(!output_text(&harness).starts_with("<p>Lorem ipsum dolor sit amet"));
 }

@@ -9,15 +9,28 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use crate::cached::Cached;
-use crate::style::icons;
+use crate::style::fonts::{Weight, mono_font};
+use crate::style::palette::Palette;
 use crate::tool::Tool;
-use crate::widgets::card::show_card;
-use crate::widgets::copy_button::show_copy_button;
-use crate::widgets::form::{show_checkbox_row, show_choice_row, show_form, show_number_row};
-use crate::widgets::icon_button::icon_label_button;
-use crate::widgets::pane_header::show_pane_header;
+use crate::widgets::card::card_frame;
+use crate::widgets::chip::show_switch;
+use crate::widgets::copy_button::show_copy_text_button;
+use crate::widgets::form::show_row_label;
+use crate::widgets::icon_button::primary_button;
+use crate::widgets::section_title::show_section_title;
+use crate::widgets::view_tabs::show_view_tabs;
 
 const MIN_BODY_HEIGHT: f32 = 200.0;
+const CARD_GAP: f32 = 16.0;
+const OPTIONS_SHARE: f32 = 0.34;
+const MIN_OPTIONS_WIDTH: f32 = 280.0;
+const COUNT_FIELD_HEIGHT: f32 = 40.0;
+const GENERATE_HEIGHT: f32 = 38.0;
+const LINE_HEIGHT: f32 = 24.0;
+const PARAGRAPH_GAP: f32 = 14.0;
+/// The output card's title, padding and Copy button, so the text can fill the rest.
+const OUTPUT_CHROME_HEIGHT: f32 = 120.0;
+const MIN_TEXT_HEIGHT: f32 = 160.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum OutputFormat {
@@ -61,68 +74,114 @@ impl LoremIpsum {
         })
     }
 
-    fn show_options(&mut self, ui: &mut egui::Ui) {
-        let units = LoremUnit::ALL.map(|unit| (unit, unit.label()));
-        if show_choice_row(ui, "Generate", &mut self.spec.unit, &units) {
-            self.spec.count = self.spec.unit.default_count();
-        }
-        let max_count = self.spec.unit.max_count();
-        show_number_row(ui, "How many", &mut self.spec.count, 1..=max_count);
-        show_checkbox_row(
-            ui,
-            "Opening",
-            &mut [(
+    fn show_options_card(&mut self, ui: &mut egui::Ui) {
+        let palette = Palette::of(ui);
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            show_section_title(ui, "Options");
+            ui.add_space(4.0);
+            let units = LoremUnit::ALL.map(|unit| (unit, unit.label()));
+            let unit_before = self.spec.unit;
+            show_view_tabs(ui, &mut self.spec.unit, &units);
+            if self.spec.unit != unit_before {
+                self.spec.count = self.spec.unit.default_count();
+            }
+            ui.add_space(4.0);
+            let label = show_row_label(ui, "Count");
+            let max_count = self.spec.unit.max_count();
+            let _ = ui
+                .add_sized(
+                    [ui.available_width(), COUNT_FIELD_HEIGHT],
+                    egui::DragValue::new(&mut self.spec.count).range(1..=max_count),
+                )
+                .labelled_by(label.id);
+            ui.add_space(4.0);
+            show_switch(
+                ui,
                 &mut self.spec.should_start_with_lorem,
-                "Start with \u{201c}Lorem ipsum dolor sit amet\u{201d}",
-            )],
-        );
-        let formats = [
-            (OutputFormat::Text, "Plain text"),
-            (OutputFormat::Html, "HTML paragraphs"),
-        ];
-        show_choice_row(ui, "Format", &mut self.format, &formats);
+                "Start with \u{201c}Lorem ipsum\u{2026}\u{201d}",
+            );
+            let mut is_html = self.format == OutputFormat::Html;
+            if show_switch(ui, &mut is_html, "Wrap in <p> tags") {
+                self.format = if is_html {
+                    OutputFormat::Html
+                } else {
+                    OutputFormat::Text
+                };
+            }
+            ui.add_space(8.0);
+            let generate = primary_button(ui, "Generate");
+            if ui
+                .add_sized([ui.available_width(), GENERATE_HEIGHT], generate)
+                .on_hover_text("Write new placeholder text with these options")
+                .clicked()
+            {
+                self.seed = rand::random();
+            }
+        });
     }
 
-    fn show_result(&mut self, ui: &mut egui::Ui) {
-        let mut is_regenerate_clicked = false;
+    fn show_output_card(&mut self, ui: &mut egui::Ui) {
+        let palette = Palette::of(ui);
+        let is_html = self.format == OutputFormat::Html;
+        let max_text_height = (ui.available_height() - OUTPUT_CHROME_HEIGHT).max(MIN_TEXT_HEIGHT);
         let output = self.refresh_output();
-        show_pane_header(ui, "Result", |ui| {
-            show_copy_button(ui, "Copy", &output.text);
-            is_regenerate_clicked = ui
-                .add(icon_label_button(icons::ARROWS_CLOCKWISE, "Regenerate"))
-                .clicked();
+        card_frame(&palette).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                show_section_title(ui, "Output");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        egui::RichText::new(&output.summary)
+                            .size(12.0)
+                            .color(palette.text_weak),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical()
+                .id_salt("lorem_output")
+                .max_height(max_text_height)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = PARAGRAPH_GAP;
+                    if is_html {
+                        ui.label(
+                            egui::RichText::new(&output.text)
+                                .font(mono_font(13.0, Weight::Regular))
+                                .line_height(Some(LINE_HEIGHT))
+                                .color(palette.text),
+                        );
+                        return;
+                    }
+                    for paragraph in output.text.split("\n\n") {
+                        ui.label(
+                            egui::RichText::new(paragraph)
+                                .size(14.0)
+                                .line_height(Some(LINE_HEIGHT))
+                                .color(palette.text),
+                        );
+                    }
+                });
+            ui.add_space(10.0);
+            show_copy_text_button(ui, "Copy", &output.text);
         });
-        ui.weak(&output.summary);
-        ui.add_space(6.0);
-        let mut read_only = output.text.as_str();
-        ui.add(
-            egui::TextEdit::multiline(&mut read_only)
-                .id_salt("lorem_result")
-                .desired_width(f32::INFINITY),
-        );
-        if is_regenerate_clicked {
-            self.seed = rand::random();
-        }
     }
 }
 
 impl Tool for LoremIpsum {
     fn ui(&mut self, ui: &mut egui::Ui) {
-        let body_height = ui.available_height().max(MIN_BODY_HEIGHT);
-        ui.allocate_ui(egui::vec2(ui.available_width(), body_height), |ui| {
-            ui.columns(2, |columns| {
-                egui::ScrollArea::vertical()
-                    .id_salt("lorem_options_pane")
-                    .auto_shrink(false)
-                    .show(&mut columns[0], |ui| {
-                        show_card(ui, "Options", |ui| {
-                            show_form(ui, "lorem_options", |ui| self.show_options(ui));
-                        });
-                    });
-                egui::ScrollArea::vertical()
-                    .id_salt("lorem_result_pane")
-                    .auto_shrink(false)
-                    .show(&mut columns[1], |ui| self.show_result(ui));
+        let height = ui.available_height().max(MIN_BODY_HEIGHT);
+        let options_width =
+            ((ui.available_width() - CARD_GAP) * OPTIONS_SHARE).max(MIN_OPTIONS_WIDTH);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            ui.allocate_ui(egui::vec2(options_width, height), |ui| {
+                ui.vertical(|ui| self.show_options_card(ui));
+            });
+            ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
+                ui.vertical(|ui| self.show_output_card(ui));
             });
         });
     }
