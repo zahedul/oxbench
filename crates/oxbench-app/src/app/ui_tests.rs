@@ -260,6 +260,11 @@ fn render_screenshots() {
 
         harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
         harness.run();
+        save_render(
+            &mut harness,
+            &output_dir,
+            &format!("palette-all-{theme_name}"),
+        );
         harness.event(Event::Text("ke".to_owned()));
         harness.run();
         save_render(&mut harness, &output_dir, &format!("palette-{theme_name}"));

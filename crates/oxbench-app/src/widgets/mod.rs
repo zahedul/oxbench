@@ -10,6 +10,7 @@ pub mod glyph_tile;
 pub mod icon_button;
 pub mod input_row;
 pub mod json_highlight;
+pub mod key_cap;
 pub mod logo;
 pub mod nav_row;
 pub mod panel_card;

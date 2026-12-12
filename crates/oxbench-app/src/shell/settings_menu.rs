@@ -6,19 +6,19 @@ use super::ShellAction;
 use crate::APP_NAME;
 use crate::desktop::{DesktopStatus, IS_MENU_BAR_SUPPORTED, save_shortcut_label, shortcut_label};
 use crate::settings::Settings;
-use crate::style::fonts::{Weight, mono_font, semibold_family};
+use crate::style::fonts::semibold_family;
 use crate::style::icons;
 use crate::style::palette::Palette;
 use crate::update_check::{CURRENT_VERSION, UpdateChecker, UpdateStatus};
 use crate::widgets::chip::show_bare_switch;
 use crate::widgets::icon_button::{icon_label_button, show_framed_icon_button};
+use crate::widgets::key_cap::show_key_cap;
 use crate::widgets::status::{StatusTone, show_status};
 
 const MENU_WIDTH: f32 = 340.0;
 const MENU_PADDING: i8 = 16;
 const SECTION_GAP: f32 = 14.0;
 const ROW_GAP: f32 = 12.0;
-const KEY_CAP_HEIGHT: f32 = 22.0;
 
 #[cfg(target_os = "macos")]
 const MENU_BAR_LABEL: &str = "Show in the menu bar";
@@ -149,27 +149,6 @@ fn show_shortcut_list(ui: &mut egui::Ui, is_enabled: bool) {
                 is_enabled,
             );
         });
-}
-
-fn show_key_cap(ui: &mut egui::Ui, keys: &str) {
-    let palette = Palette::of(ui);
-    let galley = ui.painter().layout_no_wrap(
-        keys.to_owned(),
-        mono_font(12.0, Weight::Medium),
-        egui::Color32::PLACEHOLDER,
-    );
-    let size = egui::vec2(galley.size().x + 14.0, KEY_CAP_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, keys));
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        6,
-        palette.card,
-        egui::Stroke::new(1.0, palette.border),
-        egui::StrokeKind::Inside,
-    );
-    painter.galley(rect.center() - galley.size() / 2.0, galley, palette.text);
 }
 
 fn show_divider(ui: &mut egui::Ui) {
