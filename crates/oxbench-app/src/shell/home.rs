@@ -1,11 +1,11 @@
-//! The start screen: the logo and what Oxbench is, favorites, then every tool
-//! as a grid of cards or a list.
+//! The start screen: the logo and what Oxbench is, favorites, then every tool under its
+//! category, as a grid of cards or a list.
 
 use eframe::egui::{self, Align2, Rect, Role, Sense, Shadow, Stroke, WidgetInfo};
 
 use super::ShellAction;
 use crate::APP_NAME;
-use crate::registry::{ToolId, ToolMeta};
+use crate::registry::{Category, ToolId, ToolMeta};
 use crate::style::fonts::{Weight, grotesk_family, icon_font, mono_font, text_family, text_font};
 use crate::style::icons;
 use crate::style::paint::paint_dashed_rect;
@@ -20,6 +20,8 @@ use crate::workspace::{HomeLayout, Workspace};
 
 const HERO_LOGO_SIZE: f32 = 104.0;
 const SECTION_GAP: f32 = 20.0;
+/// Space above each category after the first.
+const GROUP_GAP: f32 = 18.0;
 const CARD_HEIGHT: f32 = 80.0;
 const CARD_MIN_WIDTH: f32 = 250.0;
 const MAX_COLUMNS: f32 = 3.0;
@@ -44,26 +46,26 @@ pub fn show_home(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<She
                 ui.add_space(12.0);
                 // Each section gets its own id scope: a favorite also appears under all tools.
                 ui.push_id("favorites", |ui| {
-                    show_tools(ui, &favorites, workspace.home_layout, false, actions);
+                    show_tools(
+                        ui,
+                        &favorites,
+                        workspace.home_layout,
+                        ToolSlots::FAVORITES,
+                        actions,
+                    );
                 });
             }
             ui.add_space(SECTION_GAP);
-            let tools: Vec<ToolMeta> = ToolId::ALL.iter().map(|id| id.meta()).collect();
             let title = if Palette::of(ui).is_dark {
                 "All modules"
             } else {
                 "All Tools"
             };
-            show_section_heading(ui, title, Some(tools.len()), workspace.home_layout, actions);
+            let count = ToolId::ALL.len();
+            show_section_heading(ui, title, Some(count), workspace.home_layout, actions);
             ui.add_space(12.0);
             ui.push_id("all_tools", |ui| {
-                show_tools(
-                    ui,
-                    &tools,
-                    workspace.home_layout,
-                    favorites.is_empty(),
-                    actions,
-                );
+                show_grouped_tools(ui, workspace.home_layout, favorites.is_empty(), actions);
             });
             ui.add_space(16.0);
         });
@@ -267,23 +269,90 @@ fn show_layout_switch(ui: &mut egui::Ui, current: HomeLayout) -> Option<HomeLayo
     chosen
 }
 
+/// Where a run of tools sits on the page: the number of its first card, and whether the
+/// favorites hint takes the slot after its last one.
+#[derive(Clone, Copy)]
+struct ToolSlots {
+    first_number: usize,
+    has_pin_hint: bool,
+}
+
+impl ToolSlots {
+    const FAVORITES: ToolSlots = ToolSlots {
+        first_number: 1,
+        has_pin_hint: false,
+    };
+}
+
+/// Every tool under its category, in sidebar order, numbered straight through.
+fn show_grouped_tools(
+    ui: &mut egui::Ui,
+    layout: HomeLayout,
+    should_hint_favorites: bool,
+    actions: &mut Vec<ShellAction>,
+) {
+    let groups: Vec<(Category, Vec<ToolMeta>)> = Category::ALL
+        .into_iter()
+        .map(|category| {
+            let tools = ToolId::ALL
+                .into_iter()
+                .map(ToolId::meta)
+                .filter(|tool| tool.category == category)
+                .collect();
+            (category, tools)
+        })
+        .filter(|(_, tools): &(Category, Vec<ToolMeta>)| !tools.is_empty())
+        .collect();
+    let mut first_number = 1;
+    for (index, (category, tools)) in groups.iter().enumerate() {
+        if index > 0 {
+            ui.add_space(GROUP_GAP);
+        }
+        show_group_label(ui, category.label(), tools.len());
+        ui.add_space(10.0);
+        let slots = ToolSlots {
+            first_number,
+            has_pin_hint: should_hint_favorites && index + 1 == groups.len(),
+        };
+        ui.push_id(category.label(), |ui| {
+            show_tools(ui, tools, layout, slots, actions);
+        });
+        first_number += tools.len();
+    }
+}
+
+/// A small uppercase category name with its tool count.
+fn show_group_label(ui: &mut egui::Ui, title: &str, count: usize) {
+    let palette = Palette::of(ui);
+    let mut job = egui::text::LayoutJob::default();
+    let format = |color| egui::TextFormat {
+        font_id: text_font(11.5, Weight::Semibold),
+        color,
+        extra_letter_spacing: 0.7,
+        ..Default::default()
+    };
+    job.append(&title.to_uppercase(), 0.0, format(palette.text_weak));
+    job.append(&count.to_string(), 8.0, format(palette.text_faint));
+    ui.label(job);
+}
+
 fn show_tools(
     ui: &mut egui::Ui,
     tools: &[ToolMeta],
     layout: HomeLayout,
-    has_pin_hint: bool,
+    slots: ToolSlots,
     actions: &mut Vec<ShellAction>,
 ) {
     match layout {
-        HomeLayout::Grid => show_tool_grid(ui, tools, has_pin_hint, actions),
-        HomeLayout::List => show_tool_list(ui, tools, actions),
+        HomeLayout::Grid => show_tool_grid(ui, tools, slots, actions),
+        HomeLayout::List => show_tool_list(ui, tools, slots.first_number, actions),
     }
 }
 
 fn show_tool_grid(
     ui: &mut egui::Ui,
     tools: &[ToolMeta],
-    has_pin_hint: bool,
+    slots: ToolSlots,
     actions: &mut Vec<ShellAction>,
 ) {
     let available = ui.available_width();
@@ -291,7 +360,7 @@ fn show_tool_grid(
         .floor()
         .clamp(1.0, MAX_COLUMNS);
     let card_width = ((available - CARD_GAP * (columns - 1.0)) / columns).floor();
-    let slot_count = tools.len() + usize::from(has_pin_hint);
+    let slot_count = tools.len() + usize::from(slots.has_pin_hint);
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -309,7 +378,7 @@ fn show_tool_grid(
                 egui::vec2(card_width, CARD_HEIGHT),
             );
             if let Some(tool) = tools.get(slot) {
-                if show_tool_card(ui, rect, *tool, slot + 1).clicked() {
+                if show_tool_card(ui, rect, *tool, slots.first_number + slot).clicked() {
                     actions.push(ShellAction::OpenTool(tool.id));
                 }
             } else if slot < slot_count {
@@ -321,13 +390,18 @@ fn show_tool_grid(
     }
 }
 
-fn show_tool_list(ui: &mut egui::Ui, tools: &[ToolMeta], actions: &mut Vec<ShellAction>) {
+fn show_tool_list(
+    ui: &mut egui::Ui,
+    tools: &[ToolMeta],
+    first_number: usize,
+    actions: &mut Vec<ShellAction>,
+) {
     for (index, tool) in tools.iter().enumerate() {
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), LIST_ROW_HEIGHT),
             Sense::hover(),
         );
-        if show_tool_row(ui, rect, *tool, index + 1).clicked() {
+        if show_tool_row(ui, rect, *tool, first_number + index).clicked() {
             actions.push(ShellAction::OpenTool(tool.id));
         }
         ui.add_space(LIST_GAP);
@@ -367,7 +441,7 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta, number: usize) 
         2,
         &palette,
     );
-    paint_trailing(ui.painter(), rect, number, &palette);
+    paint_trailing(ui.painter(), rect, number, &palette, response.hovered());
     response
 }
 
@@ -404,7 +478,7 @@ fn show_tool_row(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta, number: usize) -
         1,
         &palette,
     );
-    paint_trailing(ui.painter(), rect, number, &palette);
+    paint_trailing(ui.painter(), rect, number, &palette, response.hovered());
     response
 }
 
@@ -510,8 +584,14 @@ fn paint_tool_text(
     );
 }
 
-/// Light: a chevron. Dark: the tool's number, as on a module rack.
-fn paint_trailing(painter: &egui::Painter, rect: Rect, number: usize, palette: &Palette) {
+/// Light: a chevron while hovered. Dark: the tool's number, as on a module rack.
+fn paint_trailing(
+    painter: &egui::Painter,
+    rect: Rect,
+    number: usize,
+    palette: &Palette,
+    is_hovered: bool,
+) {
     if palette.is_dark {
         painter.text(
             egui::pos2(rect.right() - CARD_PADDING_RIGHT, rect.top() + 14.0),
@@ -522,12 +602,15 @@ fn paint_trailing(painter: &egui::Painter, rect: Rect, number: usize, palette: &
         );
         return;
     }
+    if !is_hovered {
+        return;
+    }
     painter.text(
         egui::pos2(rect.right() - CARD_PADDING_RIGHT, rect.center().y),
         Align2::RIGHT_CENTER,
         icons::CARET_RIGHT,
         icon_font(16.0),
-        palette.text_weak,
+        palette.accent_text,
     );
 }
 
