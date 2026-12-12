@@ -3,6 +3,7 @@
 use eframe::egui::{self, Sense, Stroke, UiBuilder};
 
 use crate::components::card::card_shadow;
+use crate::style::glass::paint_glass;
 use crate::style::palette::Palette;
 
 const RADIUS: u8 = 12;
@@ -33,13 +34,7 @@ pub fn show_panel_card<S: ?Sized>(
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
     painter.add(card_shadow(&palette).as_shape(rect, f32::from(RADIUS)));
-    painter.rect(
-        rect,
-        RADIUS,
-        palette.card,
-        Stroke::new(1.0, palette.card_border),
-        egui::StrokeKind::Inside,
-    );
+    paint_glass(painter, rect, f32::from(RADIUS), &palette);
     let divider_y = rect.top() + HEADER_HEIGHT;
     painter.hline(
         rect.x_range().shrink(1.0),

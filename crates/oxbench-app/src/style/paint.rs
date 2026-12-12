@@ -10,10 +10,10 @@ use eframe::epaint::tessellator::path::rounded_rectangle;
 const GLOW_SEGMENTS: u32 = 64;
 
 /// An elliptical glow that fades from `color` at `center` to nothing at `radii`, like a CSS
-/// `radial-gradient(… color, transparent)`.
-pub fn paint_glow(painter: &egui::Painter, center: Pos2, radii: Vec2, color: Color32) {
+/// `radial-gradient(… color, transparent)`. Nothing for a transparent colour.
+pub fn glow_shape(center: Pos2, radii: Vec2, color: Color32) -> Option<Shape> {
     if color == Color32::TRANSPARENT {
-        return;
+        return None;
     }
     // A middle ring eases the falloff, which a straight two-stop fade makes look like a cone.
     let rings = [
@@ -38,7 +38,7 @@ pub fn paint_glow(painter: &egui::Painter, center: Pos2, radii: Vec2, color: Col
         mesh.add_triangle(inner_ring + step, outer_ring + step, outer_ring + next);
         mesh.add_triangle(inner_ring + step, outer_ring + next, inner_ring + next);
     }
-    painter.add(Shape::mesh(mesh));
+    Some(Shape::mesh(mesh))
 }
 
 #[allow(

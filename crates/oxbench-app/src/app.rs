@@ -19,6 +19,7 @@ use crate::panels::registry::{ToolId, step_tool};
 use crate::panels::saved_clips::{queue_capture, read_clipboard_text};
 use crate::panels::tool::Tool;
 use crate::style::backdrop::{paint_canvas, paint_pattern};
+use crate::style::glass::Backdrop;
 use crate::style::install_style;
 use crate::style::motifs::Motif;
 use crate::style::page_art::paint_page_art;
@@ -226,7 +227,8 @@ impl eframe::App for OxbenchApp {
         self.collect_shortcut_actions(&ctx, &mut actions);
 
         let palette = Palette::of_context(&ctx);
-        paint_canvas(ui.painter(), ui.max_rect(), &palette);
+        let window = ui.max_rect();
+        paint_canvas(ui.painter(), window, &palette);
         egui::Panel::left("sidebar")
             .resizable(true)
             .default_size(SIDEBAR_WIDTH)
@@ -258,6 +260,12 @@ impl eframe::App for OxbenchApp {
                     self.workspace.active_tool.map_or(Motif::Home, Motif::Tool),
                     self.page_number(),
                 );
+                Backdrop {
+                    window,
+                    content: ui.max_rect(),
+                    page: self.page_number(),
+                }
+                .remember(&ctx);
                 egui::Frame::default()
                     .inner_margin(egui::Margin {
                         left: 32,

@@ -14,6 +14,7 @@ use crate::components::pill::{Badge, show_badge};
 use crate::components::section_title::{paint_marker, show_page_section_title};
 use crate::panels::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{Weight, grotesk_family, icon_font, mono_font, text_family, text_font};
+use crate::style::glass::paint_glass;
 use crate::style::icons;
 use crate::style::motifs::Motif;
 use crate::style::page_art::{CARD_ART_WIDTH, paint_card_art};
@@ -320,15 +321,10 @@ fn paint_tool_surface(painter: &egui::Painter, rect: Rect, palette: &Palette, is
         )
     };
     painter.add(shadow.as_shape(rect, CARD_RADIUS));
-    let fill = if palette.is_dark {
-        palette.card
-    } else {
-        egui::Color32::from_white_alpha(199)
-    };
-    painter.rect(
+    paint_glass(painter, rect, f32::from(CARD_RADIUS), palette);
+    painter.rect_stroke(
         rect,
         CARD_RADIUS,
-        fill,
         Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
