@@ -8,6 +8,7 @@ use crate::APP_NAME;
 use crate::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{Weight, grotesk_family, icon_font, mono_font, text_family, text_font};
 use crate::style::icons;
+use crate::style::page_art::paint_card_art;
 use crate::style::paint::paint_dashed_rect;
 use crate::style::palette::Palette;
 use crate::update_check::CURRENT_VERSION;
@@ -240,6 +241,14 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Respon
     }
     let palette = Palette::of(ui);
     paint_tool_surface(ui.painter(), rect, &palette, response.hovered());
+    paint_card_art(
+        ui.painter(),
+        rect,
+        f32::from(CARD_RADIUS),
+        &palette,
+        tool_position(tool.id),
+        response.hovered(),
+    );
     let tile_side = TileSize::Large.side();
     let tile = Rect::from_min_size(
         egui::pos2(
@@ -268,6 +277,11 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Respon
     );
     paint_trailing(ui.painter(), rect, &palette, response.hovered());
     response
+}
+
+/// The tool's place in the registry, so each card keeps the same artwork wherever it shows.
+fn tool_position(id: ToolId) -> usize {
+    ToolId::ALL.iter().position(|tool| *tool == id).unwrap_or(0)
 }
 
 fn interact_with_tool(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Response {
