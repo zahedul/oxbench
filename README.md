@@ -12,10 +12,35 @@ A personal, offline developer toolkit written in Rust with [egui](https://github
 
 A Rust-made workbench for developers.
 
+## Tools
+
+| Category | Tools |
+|---|---|
+| Data & network | JSON Viewer, Epoch Converter, Text Compare, IP / CIDR Calculator |
+| Security | JWT Decoder, Hash Generator, Password Generator, Bcrypt, Key Pair Generator, Saved Clips |
+| Generators | UUID / ULID, Random String, QR Generator, Lorem Ipsum |
+
+Everything runs on this device; no tool makes a network call.
+
+## Finding your way
+
+- **Sidebar**: every tool, grouped by category. Pinned favorites sit at the top.
+- **Home**: your favorites and the tools you opened most recently. The sidebar already lists
+  every tool, so Home doesn't repeat them.
+- **Favorites**: pin up to nine with the star on a tool's page, then open them with ⌘1 to ⌘9
+  (Ctrl+1 to Ctrl+9 on Windows and Linux).
+- **Command palette**: ⌘K (Ctrl+K) searches every tool by name or what it does.
+- **Themes**: light and dark, switched from the button at the top right.
+
+Each page has faint background artwork: a line drawing of what the tool does (braces for the
+JSON viewer, a clock for epoch times, a padlock for passwords) and soft waves along the
+bottom. Home's tool cards carry the same drawing in miniature. It is drawn in code
+(`crates/oxbench-app/src/style/motifs.rs` and `page_art.rs`), not shipped as images.
+
 ## Layout
 
 - `crates/oxbench-core`: pure tool logic, with no GUI dependency, fully unit-tested
-- `crates/oxbench-app`: the egui desktop shell and one UI file per tool
+- `crates/oxbench-app`: the egui desktop shell and one UI module per tool
 
 ## Commands
 
@@ -86,8 +111,11 @@ To sign and notarise for every Mac, with an Apple Developer ID:
 ## Add a tool
 
 1. Logic and tests in `crates/oxbench-core/src/<tool>.rs`
-2. UI in `crates/oxbench-app/src/tools/<tool>.rs`
+2. UI in `crates/oxbench-app/src/tools/<tool>/mod.rs`
 3. One entry in `crates/oxbench-app/src/registry.rs`
+4. A line drawing in `crates/oxbench-app/src/style/motifs.rs`, sketched on a 100-unit square
+
+The compiler points out each place that still needs the new tool.
 
 ## Credits
 
@@ -98,4 +126,5 @@ Bundled fonts in `assets/fonts/`, each with its licence file:
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL Open Font License 1.1)
 - [Phosphor Icons](https://phosphoricons.com/) (MIT)
 
-The app icon in `assets/icons/` is drawn from Phosphor's `code` glyph.
+The app and menu bar icons in `assets/icons/` are the Oxbench mark (a ring over a bar), the
+same shapes `crates/oxbench-app/src/widgets/logo.rs` draws in the app.
