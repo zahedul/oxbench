@@ -1,11 +1,9 @@
 //! Saved Clips: keep what someone sent you (a password, a token, a link), encrypted under a key
 //! in the system keychain, with a label to find it by. The global shortcut saves the clipboard from any app.
 
-mod entry_vault;
 mod file_vault;
 #[cfg(not(test))]
 mod keychain;
-mod migrate;
 #[cfg(test)]
 mod tests;
 mod vault;

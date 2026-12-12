@@ -25,10 +25,6 @@ pub trait ClipVault: Send {
     /// Adds the clip, or replaces the one with its id.
     fn put(&mut self, clip: &Clip) -> Result<(), String>;
     fn delete(&mut self, id: &str) -> Result<(), String>;
-    /// A problem worth showing that didn't stop loading, taken once.
-    fn take_warning(&mut self) -> Option<String> {
-        None
-    }
 }
 
 /// Keeps clips for the life of the process, for tests. Clones share one list, so a test
@@ -104,14 +100,7 @@ impl VaultWorker {
             .spawn(move || {
                 for request in request_receiver {
                     let reply = match request {
-                        Request::Load => {
-                            let loaded = Reply::Loaded(vault.load());
-                            let warning = vault.take_warning().map(Reply::Failed);
-                            if reply_sender.send(loaded).is_err() {
-                                return;
-                            }
-                            warning
-                        }
+                        Request::Load => Some(Reply::Loaded(vault.load())),
                         Request::Put(clip) => vault.put(&clip).err().map(Reply::Failed),
                         Request::Delete(id) => vault.delete(&id).err().map(Reply::Failed),
                     };
