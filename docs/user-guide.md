@@ -1,0 +1,172 @@
+# Oxbench user guide
+
+Oxbench is a desktop toolkit for everyday developer chores: reading JSON, converting
+timestamps, decoding tokens, making passwords and keys. Everything runs on your computer. No
+tool sends your input anywhere; the only network request Oxbench ever makes is the optional
+update check.
+
+- [Getting around](#getting-around)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Settings](#settings)
+- [The tools](#the-tools)
+- [Saved Clips and your keychain](#saved-clips-and-your-keychain)
+- [Where your data lives](#where-your-data-lives)
+- [Troubleshooting](#troubleshooting)
+
+## Getting around
+
+**Sidebar.** Every tool, grouped into Data & network, Security and Generators. Click a group
+title to fold it. Drag the sidebar's right edge to make it wider.
+
+**Home.** Shows your favorites and the tools you opened most recently. Click **Home** at the
+top of the sidebar to come back to it.
+
+**Favorites.** Click the star at the top right of any tool to pin it. Favorites appear at the
+top of the sidebar and on Home, and the first nine open with ⌘1 to ⌘9. Click the star again to
+unpin.
+
+**Command palette.** Press ⌘K, or click **Search tools** in the sidebar, then type part of a
+tool's name or what it does: "sha" finds the Hash Generator, "uuid" finds UUID / ULID. Use ↑ and
+↓ to choose, Enter to open, Esc to close.
+
+**Theme.** The half-filled circle at the top right switches between the light and dark themes.
+
+Each tool keeps what you typed while you visit other tools, until you quit.
+
+## Keyboard shortcuts
+
+On Windows and Linux, read Ctrl for ⌘ and Alt for ⌥.
+
+| Shortcut | Does |
+|---|---|
+| ⌘K | Open the command palette |
+| ⌘1 to ⌘9 | Open favorite 1 to 9 |
+| ⌥⌘↓ / ⌥⌘↑ | Next / previous tool, in sidebar order |
+| ⇧⌘Space | Bring Oxbench to the front from any app (Ctrl+Alt+Space elsewhere) |
+| ⌃⌘V | Save the clipboard to Saved Clips from any app (Ctrl+Alt+V elsewhere) |
+
+The last two are global: they work while another app is in front. On Linux they need X11.
+
+## Settings
+
+Open the gear at the top right.
+
+- **Global shortcuts**: turns ⇧⌘Space and ⌃⌘V on or off.
+- **Show in the menu bar** (**Show in the system tray** on Windows): an icon with a menu to
+  open any tool. Not available on Linux.
+- **Check for updates at launch**: asks GitHub for the latest release and shows a link when a
+  newer one exists. Nothing downloads or installs on its own. **Check now** asks straight away.
+
+## The tools
+
+### Data & network
+
+**JSON Viewer.** Paste JSON on the left. On the right, choose:
+- **Format**: indented text, or **Minify** it, optionally with **Sort keys**.
+- **Tree**: fold and unfold objects and arrays.
+- **Query**: run a JSONPath expression such as `$.items[*].id`.
+- **Schema**: check the input against a JSON Schema you paste.
+
+Errors point to the line and column.
+
+**Epoch Converter.** The current Unix time, live, at the top (Pause stops it). Then:
+- **Convert**: timestamp → date and date → timestamp. The unit (seconds, milliseconds,
+  microseconds or nanoseconds) is detected for you, or pick one. Choose any time zone.
+- **Duration**: a number of seconds as days, hours and minutes.
+- **Periods**: the first and last second of a day, month or year.
+
+**Text Compare.** Paste two texts. The differences appear below, **Side by side** or
+**Unified**, with changed words highlighted. You can ignore case or whitespace, **Swap** the two
+sides, and **Copy patch** to copy a unified diff.
+
+**IP / CIDR Calculator.** For IPv4 and IPv6:
+- **Subnetting**: what a network such as `10.0.0.0/22` covers: mask, first and last host, size.
+- **Split**: divide a network into smaller subnets.
+- **Merge**: combine a list of networks into the fewest that cover them.
+
+### Security
+
+**JWT Decoder.** Paste a token to see its header, payload, claims and whether it has expired.
+To verify the signature, give the secret (HS256, HS384, HS512) or the public key as PEM, JWK or
+JWK Set (RS, PS, ES and EdDSA algorithms).
+
+**Hash Generator.** Hash **Text** or a **File**. The digests are MD5, SHA-1, SHA-224, SHA-256,
+SHA-384, SHA-512, SHA3-256, SHA3-384, SHA3-512 and BLAKE3. Turn on **HMAC with secret key** for
+keyed hashes. Paste a published checksum into **Compare with a known hash** to check a download.
+
+**Password Generator.** Passwords of any length from the character sets you pick, or
+passphrases of random words. The meter estimates strength and time to crack. **Check a
+password** rates one you already have. The history is cleared when you quit.
+
+**Bcrypt.** Hash a password with the cost factor you choose, or check a password against an existing
+bcrypt hash. Bcrypt is slow on purpose, so a high cost can take a few seconds.
+
+**Key Pair Generator.** Ed25519, EC (P-256, P-384) or RSA (2048, 3072, 4096 bits) keys, as
+OpenSSH or PEM, with an optional comment. Shows the private key, the public key and the SHA256
+fingerprint. Copy each, or download it as a file that only you can read.
+
+**Saved Clips.** Keeps things someone sent you, such as a password, a token or a link, so you
+can find them later. See [below](#saved-clips-and-your-keychain).
+
+### Generators
+
+**UUID / ULID.** Generate UUIDs (versions 1, 3, 4, 5, 6 and 7, plus nil and max) or ULIDs, one
+or many at a time. Paste an ID on the right to see its version and, for time-based ones, when
+it was made.
+
+**Random String.** Nano IDs, strings from your own alphabet, or random bytes as Hex, Base64 or
+Base64URL.
+
+**QR Generator.** Encode text or a link, or a **Wi-Fi** network (name, password and whether
+it's hidden) that phones can join by scanning. Choose size, error correction, colours and
+margin, then download a PNG or SVG, or copy it.
+
+**Lorem Ipsum.** Placeholder paragraphs, sentences or words, as plain text or HTML, optionally
+starting with "Lorem ipsum…".
+
+## Saved Clips and your keychain
+
+Save a clip in either of two ways:
+- Press ⌃⌘V in any app to save what's on your clipboard.
+- Open Saved Clips and click **Save clipboard**, or paste into the box.
+
+Oxbench guesses what each clip is (**URL**, **Secret** or **Text**) and suggests a label. You can
+rename it. Clips that look like passwords or tokens are hidden until you click **Show**, and
+you can hide any clip with **Hide as secret**. **Search** finds clips by label, and by content
+for clips that aren't hidden.
+
+**How clips are kept.** All clips live in one file encrypted with AES-256-GCM. The encryption
+key is stored in your system keychain: macOS Keychain, Windows Credential Manager, or the
+Secret Service (GNOME Keyring, KWallet) on Linux. Clips are never written in plain text and
+never leave your computer.
+
+**The keychain prompt (macOS).** The first time Oxbench reads its key, macOS may ask for your
+login password. Choose **Always Allow** so it doesn't ask every time. If you choose Deny,
+Saved Clips can't open until you allow it.
+
+## Where your data lives
+
+| What | Where |
+|---|---|
+| Favorites, recent tools, settings, theme | `app.ron` in Oxbench's data folder |
+| Saved clips (encrypted) | `saved-clips.vault` in the same folder |
+| The clips' key | Your system keychain, under "Oxbench Saved Clips" |
+
+The data folder is `~/Library/Application Support/Oxbench` on macOS,
+`%APPDATA%\Oxbench\data` on Windows and `~/.local/share/oxbench` on Linux.
+
+To start over, quit Oxbench and delete that folder. If you delete the folder, also delete the
+"Oxbench Saved Clips" keychain entry. If you delete only the keychain entry, the clips file
+can't be read any more.
+
+## Troubleshooting
+
+**macOS says Oxbench can't be opened.** Builds that aren't notarised are blocked the first
+time. Open System Settings → Privacy & Security and click **Open Anyway**.
+
+**The keychain keeps asking for my password.** Choose **Always Allow**, not **Allow**.
+Development builds change their signature each time they're rebuilt, so macOS asks once again
+after every rebuild.
+
+**A global shortcut does nothing.** Check that **Global shortcuts** is on in Settings. Another
+app may already use the same keys. On Linux under Wayland, global shortcuts aren't available.

@@ -12,6 +12,11 @@ A personal, offline developer toolkit written in Rust with [egui](https://github
 
 A Rust-made workbench for developers.
 
+## Documentation
+
+- [User guide](docs/user-guide.md): every tool, shortcut and setting, and where your data lives
+- [Developer guide](docs/developer-guide.md): architecture, adding a tool, styling, testing and releases
+
 ## Tools
 
 | Category | Tools |
