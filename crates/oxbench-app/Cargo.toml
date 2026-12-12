@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 aes-gcm = "0.11.1"
 arboard = { version = "3.7.0", default-features = false }
+argon2 = "0.6.0"
 base64 = "0.23.1"
 bcrypt = "0.19.3"
 blake3 = "1.8.7"
@@ -49,6 +50,7 @@ thiserror = "2.0.21"
 ulid = "3.0.0"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "json"] }
 uuid = { version = "1.29.3", features = ["v1", "v3", "v4", "v5", "v6", "v7", "std"] }
+zeroize = { version = "1.9.2", features = ["derive"] }
 zxcvbn = "3.1.1"
 
 [lints]

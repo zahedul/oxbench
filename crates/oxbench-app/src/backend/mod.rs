@@ -30,6 +30,7 @@ pub mod save_file;
 pub mod settings;
 pub mod tasks;
 pub mod update_check;
+pub mod vault;
 pub mod workspace;
 
 pub use error::{CoreError, CoreResult};
