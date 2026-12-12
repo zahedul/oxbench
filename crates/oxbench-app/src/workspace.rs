@@ -1,47 +1,49 @@
-//! Which tools are open, which one is active, favorites and recents. Saved between launches.
+//! Which tool is showing, favorites and recents. Saved between launches.
 
 use serde::{Deserialize, Serialize};
 
-use crate::registry::ToolId;
+use crate::registry::{Category, ToolId};
 
 pub const MAX_FAVORITES: usize = 9;
 const MAX_RECENT: usize = 6;
 
+/// A foldable group of rows in the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SidebarSection {
+    Favorites,
+    Category(Category),
+}
+
+/// How the home screen lays out its tools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HomeLayout {
+    #[default]
+    Grid,
+    List,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
-    pub open_tabs: Vec<ToolId>,
-    /// `None` shows the home screen.
-    pub active_tab: Option<ToolId>,
+    /// `None` shows the home screen. Older saves called it `active_tab`.
+    #[serde(alias = "active_tab")]
+    pub active_tool: Option<ToolId>,
     pub favorites: Vec<ToolId>,
     /// Most recent first.
     pub recent: Vec<ToolId>,
+    /// Sidebar sections folded shut.
+    pub collapsed_sections: Vec<SidebarSection>,
+    pub home_layout: HomeLayout,
 }
 
 impl Workspace {
     pub fn open_tool(&mut self, id: ToolId) {
-        if !self.open_tabs.contains(&id) {
-            self.open_tabs.push(id);
-        }
-        self.active_tab = Some(id);
+        self.active_tool = Some(id);
         self.remember_recent(id);
     }
 
-    /// Returns `false` when the tool was not open.
-    pub fn close_tool(&mut self, id: ToolId) -> bool {
-        let Some(index) = self.open_tabs.iter().position(|open| *open == id) else {
-            return false;
-        };
-        self.open_tabs.remove(index);
-        if self.active_tab == Some(id) {
-            let neighbour = self.open_tabs.get(index).or_else(|| self.open_tabs.last());
-            self.active_tab = neighbour.copied();
-        }
-        true
-    }
-
     pub fn show_home(&mut self) {
-        self.active_tab = None;
+        self.active_tool = None;
     }
 
     pub fn is_favorite(&self, id: ToolId) -> bool {
@@ -63,17 +65,24 @@ impl Workspace {
 
     /// Drops ids that came from an older or corrupt save so the restored state is consistent.
     pub fn normalize(&mut self) {
-        dedupe_in_place(&mut self.open_tabs);
         dedupe_in_place(&mut self.favorites);
         dedupe_in_place(&mut self.recent);
+        // Older saves had more categories, which now load as one and may repeat.
+        dedupe_in_place(&mut self.collapsed_sections);
         self.favorites.truncate(MAX_FAVORITES);
         self.recent.truncate(MAX_RECENT);
-        let is_active_open = self
-            .active_tab
-            .is_some_and(|id| self.open_tabs.contains(&id));
-        if !is_active_open {
-            self.active_tab = None;
+    }
+
+    pub fn is_collapsed(&self, section: SidebarSection) -> bool {
+        self.collapsed_sections.contains(&section)
+    }
+
+    pub fn toggle_collapsed(&mut self, section: SidebarSection) {
+        if let Some(index) = self.collapsed_sections.iter().position(|s| *s == section) {
+            self.collapsed_sections.remove(index);
+            return;
         }
+        self.collapsed_sections.push(section);
     }
 
     fn remember_recent(&mut self, id: ToolId) {
@@ -83,11 +92,11 @@ impl Workspace {
     }
 }
 
-fn dedupe_in_place(ids: &mut Vec<ToolId>) {
-    let mut seen = Vec::with_capacity(ids.len());
-    ids.retain(|id| {
-        let is_new = !seen.contains(id);
-        seen.push(*id);
+fn dedupe_in_place<T: Copy + PartialEq>(items: &mut Vec<T>) {
+    let mut seen = Vec::with_capacity(items.len());
+    items.retain(|item| {
+        let is_new = !seen.contains(item);
+        seen.push(*item);
         is_new
     });
 }
@@ -95,72 +104,40 @@ fn dedupe_in_place(ids: &mut Vec<ToolId>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ToolId::{Bcrypt, EpochConverter, HashGenerator, JsonViewer, JwtDecoder};
+    use ToolId::{Bcrypt, HashGenerator, JsonViewer, JwtDecoder};
 
-    fn workspace_with_tabs(tabs: &[ToolId]) -> Workspace {
+    fn workspace_after_opening(tools: &[ToolId]) -> Workspace {
         let mut workspace = Workspace::default();
-        for tab in tabs {
-            workspace.open_tool(*tab);
+        for tool in tools {
+            workspace.open_tool(*tool);
         }
         workspace
     }
 
     #[test]
-    fn opening_a_tool_adds_one_tab_and_activates_it() {
-        let mut workspace = workspace_with_tabs(&[JsonViewer, JwtDecoder]);
-        workspace.open_tool(JsonViewer);
-        assert_eq!(workspace.open_tabs, [JsonViewer, JwtDecoder]);
-        assert_eq!(workspace.active_tab, Some(JsonViewer));
+    fn opening_a_tool_shows_it() {
+        let workspace = workspace_after_opening(&[JsonViewer, JwtDecoder]);
+        assert_eq!(workspace.active_tool, Some(JwtDecoder));
     }
 
     #[test]
-    fn closing_the_active_tab_activates_the_next_one() {
-        let mut workspace = workspace_with_tabs(&[JsonViewer, JwtDecoder, Bcrypt]);
-        workspace.open_tool(JwtDecoder);
-        assert!(workspace.close_tool(JwtDecoder));
-        assert_eq!(workspace.active_tab, Some(Bcrypt));
-    }
-
-    #[test]
-    fn closing_the_last_active_tab_falls_back_to_the_previous_one() {
-        let mut workspace = workspace_with_tabs(&[JsonViewer, JwtDecoder]);
-        workspace.close_tool(JwtDecoder);
-        assert_eq!(workspace.active_tab, Some(JsonViewer));
-    }
-
-    #[test]
-    fn closing_the_only_tab_shows_home() {
-        let mut workspace = workspace_with_tabs(&[JsonViewer]);
-        workspace.close_tool(JsonViewer);
-        assert_eq!(workspace.active_tab, None);
-        assert_eq!(workspace.open_tabs, []);
-    }
-
-    #[test]
-    fn closing_an_inactive_tab_keeps_the_active_one() {
-        let mut workspace = workspace_with_tabs(&[JsonViewer, JwtDecoder]);
-        workspace.close_tool(JsonViewer);
-        assert_eq!(workspace.active_tab, Some(JwtDecoder));
-    }
-
-    #[test]
-    fn closing_a_tool_that_is_not_open_does_nothing() {
-        let mut workspace = workspace_with_tabs(&[JsonViewer]);
-        assert!(!workspace.close_tool(Bcrypt));
-        assert_eq!(workspace.open_tabs, [JsonViewer]);
+    fn home_hides_the_tool() {
+        let mut workspace = workspace_after_opening(&[JsonViewer]);
+        workspace.show_home();
+        assert_eq!(workspace.active_tool, None);
     }
 
     #[test]
     fn recent_tools_are_most_recent_first_without_duplicates() {
-        let workspace = workspace_with_tabs(&[JsonViewer, JwtDecoder, JsonViewer]);
+        let workspace = workspace_after_opening(&[JsonViewer, JwtDecoder, JsonViewer]);
         assert_eq!(workspace.recent, [JsonViewer, JwtDecoder]);
     }
 
     #[test]
     fn recent_tools_are_capped() {
-        let workspace = workspace_with_tabs(&ToolId::ALL);
+        let workspace = workspace_after_opening(&ToolId::ALL);
         assert_eq!(workspace.recent.len(), MAX_RECENT);
-        assert_eq!(workspace.recent[0], ToolId::KeyPair);
+        assert_eq!(workspace.recent[0], ToolId::ALL[ToolId::ALL.len() - 1]);
     }
 
     #[test]
@@ -178,21 +155,39 @@ mod tests {
         for id in ToolId::ALL.into_iter().take(MAX_FAVORITES) {
             assert!(workspace.toggle_favorite(id));
         }
-        assert!(!workspace.toggle_favorite(ToolId::KeyPair));
+        assert!(!workspace.toggle_favorite(ToolId::ALL[MAX_FAVORITES]));
         assert_eq!(workspace.favorites.len(), MAX_FAVORITES);
+    }
+
+    #[test]
+    fn toggling_a_section_folds_then_unfolds_it() {
+        let security = SidebarSection::Category(Category::Security);
+        let mut workspace = Workspace::default();
+        workspace.toggle_collapsed(security);
+        assert!(workspace.is_collapsed(security));
+        assert!(!workspace.is_collapsed(SidebarSection::Favorites));
+        workspace.toggle_collapsed(security);
+        assert!(!workspace.is_collapsed(security));
     }
 
     #[test]
     fn normalize_repairs_an_inconsistent_save() {
         let mut workspace = Workspace {
-            open_tabs: vec![JsonViewer, JsonViewer],
-            active_tab: Some(EpochConverter),
+            active_tool: None,
             favorites: vec![Bcrypt, Bcrypt],
-            recent: vec![],
+            recent: vec![JsonViewer, JsonViewer],
+            collapsed_sections: vec![
+                SidebarSection::Category(Category::Data),
+                SidebarSection::Category(Category::Data),
+            ],
+            home_layout: HomeLayout::List,
         };
         workspace.normalize();
-        assert_eq!(workspace.open_tabs, [JsonViewer]);
         assert_eq!(workspace.favorites, [Bcrypt]);
-        assert_eq!(workspace.active_tab, None);
+        assert_eq!(workspace.recent, [JsonViewer]);
+        assert_eq!(
+            workspace.collapsed_sections,
+            [SidebarSection::Category(Category::Data)]
+        );
     }
 }

@@ -1,54 +1,161 @@
 use eframe::egui;
 
-use super::ShellAction;
-use crate::registry::{Category, ToolMeta, list_tools_in, search_tools};
-use crate::workspace::Workspace;
+use super::{FAVORITE_KEYS, ShellAction};
+use crate::APP_NAME;
+use crate::registry::{Category, ToolMeta, list_tools_in};
+use crate::style::fonts::{Weight, grotesk_family, mono_font, text_family};
+use crate::style::palette::Palette;
+use crate::style::window::{TITLEBAR_INSET, make_window_draggable};
+use crate::update_check::CURRENT_VERSION;
+use crate::widgets::logo::show_logo;
+use crate::widgets::nav_row::{NavItem, show_collapsible_section, show_group_label, show_nav_row};
+use crate::widgets::pill::paint_dot;
+use crate::widgets::search_button::{SearchButtonSize, show_search_button};
+use crate::workspace::{SidebarSection, Workspace};
+
+const HOME_GLYPH: &str = "\u{2302}";
+const PRIVACY_NOTE: &str = "Offline \u{b7} nothing leaves this device";
+const LOGO_SIZE: f32 = 32.0;
+/// Room under the traffic-light buttons before the brand row.
+const BELOW_TITLEBAR: f32 = 10.0;
 
 pub fn show_sidebar(
     ui: &mut egui::Ui,
     workspace: &Workspace,
-    filter: &mut String,
+    palette_shortcut: &str,
     actions: &mut Vec<ShellAction>,
 ) {
-    ui.add_space(6.0);
-    ui.add(
-        egui::TextEdit::singleline(filter)
-            .hint_text("Filter tools")
-            .desired_width(f32::INFINITY),
-    );
-    ui.add_space(6.0);
+    show_titlebar_space(ui);
+    show_brand(ui);
+    ui.add_space(12.0);
+    let search_placeholder = if Palette::of(ui).is_dark {
+        "Search"
+    } else {
+        "Search tools"
+    };
+    if show_search_button(
+        ui,
+        SearchButtonSize::Compact,
+        search_placeholder,
+        palette_shortcut,
+    )
+    .clicked()
+    {
+        actions.push(ShellAction::OpenPalette);
+    }
+    ui.add_space(4.0);
+    egui::Panel::bottom("privacy_footer")
+        .show_separator_line(false)
+        .frame(egui::Frame::default())
+        .show(ui, show_privacy_footer);
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            show_group_label(ui, "Workspace");
+            let home = NavItem {
+                glyph: HOME_GLYPH,
+                label: "Home",
+                is_active: workspace.active_tool.is_none(),
+                hint: None,
+            };
+            if show_nav_row(ui, home).clicked() {
+                actions.push(ShellAction::ShowHome);
+            }
+            show_favorites(ui, workspace, actions);
+            for category in Category::ALL {
+                show_category(ui, workspace, category, actions);
+            }
+            ui.add_space(8.0);
+        });
+}
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        if !filter.trim().is_empty() {
-            show_filtered_tools(ui, workspace, filter, actions);
-            return;
-        }
-        show_favorites(ui, workspace, actions);
-        for category in Category::ALL {
-            egui::CollapsingHeader::new(category.label())
-                .default_open(true)
-                .show(ui, |ui| {
-                    for tool in list_tools_in(category) {
-                        show_tool_row(ui, workspace, tool, actions);
-                    }
-                });
-        }
+/// The strip under the traffic-light buttons, which also moves the window when dragged.
+fn show_titlebar_space(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), TITLEBAR_INSET + BELOW_TITLEBAR),
+        egui::Sense::hover(),
+    );
+    make_window_draggable(ui, rect, "sidebar_titlebar");
+}
+
+/// The logo, the name and the version.
+fn show_brand(ui: &mut egui::Ui) {
+    let palette = Palette::of(ui);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.x = 10.0;
+        show_logo(ui, LOGO_SIZE, false);
+        let name = if palette.is_dark {
+            egui::RichText::new(APP_NAME)
+                .family(grotesk_family(Weight::Bold))
+                .size(17.0)
+        } else {
+            egui::RichText::new(APP_NAME)
+                .family(text_family(Weight::Bold))
+                .size(16.0)
+        };
+        ui.label(name.color(palette.text_strong));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(8.0);
+            let size = if palette.is_dark { 10.5 } else { 11.0 };
+            ui.label(
+                egui::RichText::new(format!("v{CURRENT_VERSION}"))
+                    .font(mono_font(size, Weight::Medium))
+                    .color(palette.text_faint),
+            );
+        });
     });
 }
 
-fn show_filtered_tools(
+/// A quiet reminder that the tools work on this machine alone.
+fn show_privacy_footer(ui: &mut egui::Ui) {
+    let palette = Palette::of(ui);
+    let (line, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().hline(
+        line.x_range(),
+        line.center().y,
+        egui::Stroke::new(1.0, palette.sidebar_border),
+    );
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+        paint_dot(ui.painter(), dot.center(), palette.success, palette.is_dark);
+        let text = if palette.is_dark {
+            egui::RichText::new("OFFLINE \u{b7} 0 B SENT")
+                .font(mono_font(10.5, Weight::Medium))
+                .extra_letter_spacing(10.5 * 0.08)
+                .color(palette.success_text)
+        } else {
+            egui::RichText::new(PRIVACY_NOTE)
+                .size(12.5)
+                .color(palette.text_weak)
+        };
+        let response = ui.add(egui::Label::new(text).wrap());
+        // Named the same in both themes, whatever the dark theme's shorter wording.
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, PRIVACY_NOTE));
+        response.on_hover_text(
+            "Every tool runs on this computer. Only the optional update check goes online.",
+        );
+    });
+    ui.add_space(12.0);
+}
+
+fn show_category(
     ui: &mut egui::Ui,
     workspace: &Workspace,
-    filter: &str,
+    category: Category,
     actions: &mut Vec<ShellAction>,
 ) {
-    let results = search_tools(filter);
-    if results.is_empty() {
-        ui.weak("No tools match.");
+    let section = SidebarSection::Category(category);
+    if !show_section(ui, workspace, section, category.label(), actions) {
         return;
     }
-    for tool in results {
-        show_tool_row(ui, workspace, tool, actions);
+    for tool in list_tools_in(category) {
+        show_tool_row(ui, workspace, tool, None, actions);
     }
 }
 
@@ -56,32 +163,56 @@ fn show_favorites(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<Sh
     if workspace.favorites.is_empty() {
         return;
     }
-    egui::CollapsingHeader::new("Favorites")
-        .default_open(true)
-        .show(ui, |ui| {
-            for id in &workspace.favorites {
-                show_tool_row(ui, workspace, id.meta(), actions);
-            }
-        });
+    if !show_section(
+        ui,
+        workspace,
+        SidebarSection::Favorites,
+        "Favorites",
+        actions,
+    ) {
+        return;
+    }
+    for (id, key) in workspace.favorites.iter().zip(FAVORITE_KEYS) {
+        let shortcut = ui
+            .ctx()
+            .format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key));
+        show_tool_row(ui, workspace, id.meta(), Some(&shortcut), actions);
+    }
+}
+
+/// Shows a foldable section title. Returns whether the section is open.
+fn show_section(
+    ui: &mut egui::Ui,
+    workspace: &Workspace,
+    section: SidebarSection,
+    title: &str,
+    actions: &mut Vec<ShellAction>,
+) -> bool {
+    let is_collapsed = workspace.is_collapsed(section);
+    if show_collapsible_section(ui, title, is_collapsed).clicked() {
+        actions.push(ShellAction::ToggleSection(section));
+    }
+    !is_collapsed
 }
 
 fn show_tool_row(
     ui: &mut egui::Ui,
     workspace: &Workspace,
     tool: ToolMeta,
+    shortcut: Option<&str>,
     actions: &mut Vec<ShellAction>,
 ) {
-    let is_active = workspace.active_tab == Some(tool.id);
-    let is_favorite = workspace.is_favorite(tool.id);
-    let response = ui
-        .add_sized(
-            [ui.available_width(), 22.0],
-            egui::Button::selectable(is_active, tool.name),
-        )
-        .on_hover_text(tool.summary);
+    let item = NavItem {
+        glyph: tool.glyph,
+        label: tool.name,
+        is_active: workspace.active_tool == Some(tool.id),
+        hint: shortcut,
+    };
+    let response = show_nav_row(ui, item);
     if response.clicked() {
         actions.push(ShellAction::OpenTool(tool.id));
     }
+    let is_favorite = workspace.is_favorite(tool.id);
     response.context_menu(|ui| {
         let favorite_label = if is_favorite {
             "Remove from favorites"

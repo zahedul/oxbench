@@ -1,14 +1,19 @@
 //! Drives the real app headlessly: clicks, key presses and typed text, as a user would.
 
-use eframe::egui::{Event, Key, Modifiers, ThemePreference};
+use eframe::egui::{self, Event, Key, Modifiers, ThemePreference};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
 use super::OxbenchApp;
 use crate::registry::ToolId;
+use crate::tools::saved_clips::queue_capture;
+use crate::update_check::{UpdateChecker, UpdateStatus};
 
 fn launch() -> Harness<'static, OxbenchApp> {
-    let mut harness = Harness::new_eframe(|creation_context| OxbenchApp::new(creation_context));
+    // The size the design is drawn at, so the whole sidebar is on screen.
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 820.0))
+        .build_eframe(|creation_context| OxbenchApp::new(creation_context));
     harness.run();
     harness
 }
@@ -22,28 +27,48 @@ fn click_first(harness: &Harness<'_, OxbenchApp>, label: &str) {
         .click();
 }
 
-fn active_tab(harness: &Harness<'_, OxbenchApp>) -> Option<ToolId> {
-    harness.state().workspace.active_tab
+fn active_tool(harness: &Harness<'_, OxbenchApp>) -> Option<ToolId> {
+    harness.state().workspace.active_tool
 }
 
 #[test]
 fn starts_on_the_home_screen() {
     let harness = launch();
-    assert_eq!(active_tab(&harness), None);
-    harness.get_by_label("All tools");
+    assert_eq!(active_tool(&harness), None);
+    harness.get_by_label("Offline \u{b7} nothing leaves this device");
 }
 
 #[test]
-fn clicking_a_tool_opens_it_in_a_tab() {
+fn clicking_a_tool_in_the_sidebar_shows_it() {
     let mut harness = launch();
     click_first(&harness, "Epoch Converter");
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::EpochConverter));
-    assert_eq!(
-        harness.state().workspace.open_tabs,
-        [ToolId::EpochConverter]
-    );
-    harness.get_by_label("This tool is planned and not built yet.");
+    assert_eq!(active_tool(&harness), Some(ToolId::EpochConverter));
+    harness.get_by_label("Current Unix time");
+}
+
+#[test]
+fn home_in_the_sidebar_returns_to_the_home_screen() {
+    let mut harness = launch();
+    harness.state_mut().workspace.open_tool(ToolId::Bcrypt);
+    harness.run();
+    harness.get_by_label("Home").click();
+    harness.run();
+    assert_eq!(active_tool(&harness), None);
+}
+
+#[test]
+fn the_toolbar_star_toggles_the_favorite() {
+    let mut harness = launch();
+    harness
+        .state_mut()
+        .workspace
+        .open_tool(ToolId::HashGenerator);
+    harness.run();
+    harness.get_by_label("Add to favorites").click();
+    harness.run();
+    assert!(harness.state().workspace.is_favorite(ToolId::HashGenerator));
+    harness.get_by_label("Remove from favorites");
 }
 
 #[test]
@@ -59,7 +84,7 @@ fn command_palette_opens_the_chosen_tool() {
     harness.run();
 
     assert!(!harness.state().palette.is_open());
-    assert_eq!(active_tab(&harness), Some(ToolId::JwtDecoder));
+    assert_eq!(active_tool(&harness), Some(ToolId::JwtDecoder));
 }
 
 #[test]
@@ -71,7 +96,7 @@ fn command_palette_arrow_keys_move_the_selection() {
     harness.run();
     harness.key_press(Key::Enter);
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::ALL[1]));
+    assert_eq!(active_tool(&harness), Some(ToolId::ALL[1]));
 }
 
 #[test]
@@ -82,21 +107,7 @@ fn escape_closes_the_command_palette_without_opening_a_tool() {
     harness.key_press(Key::Escape);
     harness.run();
     assert!(!harness.state().palette.is_open());
-    assert_eq!(active_tab(&harness), None);
-}
-
-#[test]
-fn close_tab_shortcut_returns_home() {
-    let mut harness = launch();
-    harness
-        .state_mut()
-        .workspace
-        .open_tool(ToolId::HashGenerator);
-    harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::W);
-    harness.run();
-    assert_eq!(active_tab(&harness), None);
-    assert_eq!(harness.state().workspace.open_tabs, []);
+    assert_eq!(active_tool(&harness), None);
 }
 
 #[test]
@@ -109,22 +120,58 @@ fn favorite_shortcut_opens_the_favorite() {
     harness.run();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::CidrCalculator));
+    assert_eq!(active_tool(&harness), Some(ToolId::CidrCalculator));
 }
 
 #[test]
-fn switching_tabs_keeps_both_open() {
+fn switching_tools_keeps_the_inputs_of_the_last_one() {
     let mut harness = launch();
     harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
-    harness.state_mut().workspace.open_tool(ToolId::Bcrypt);
+    harness.run();
+    harness.get_by_label("Load sample").click();
+    harness.run();
+    click_first(&harness, "Bcrypt");
     harness.run();
     click_first(&harness, "JSON Viewer");
     harness.run();
-    assert_eq!(active_tab(&harness), Some(ToolId::JsonViewer));
+    assert_eq!(active_tool(&harness), Some(ToolId::JsonViewer));
+    // Both tools are still alive, so the JSON Viewer was not rebuilt and kept its sample.
+    assert_eq!(harness.state().tools.len(), 2);
+}
+
+#[test]
+fn clicking_a_section_title_folds_its_tools() {
+    let mut harness = launch();
+    // A tool is open so the home screen, which also lists every tool, is out of the way.
+    harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
+    harness.run();
+    let sidebar_rows =
+        |harness: &Harness<'_, OxbenchApp>| harness.query_all_by_label("Epoch Converter").count();
+    assert_eq!(sidebar_rows(&harness), 1);
+    harness.get_by_label("Data & network").click();
+    harness.run();
+    let data = crate::workspace::SidebarSection::Category(crate::registry::Category::Data);
+    assert!(harness.state().workspace.is_collapsed(data));
+    assert_eq!(sidebar_rows(&harness), 0);
+}
+
+#[test]
+fn next_and_previous_tool_shortcuts_follow_the_sidebar() {
+    let mut harness = launch();
+    let shortcut = Modifiers::COMMAND.plus(Modifiers::ALT);
+    harness.key_press_modifiers(shortcut, Key::ArrowDown);
+    harness.run();
+    let first = crate::registry::step_tool(None, 1);
+    assert_eq!(active_tool(&harness), Some(first));
+    harness.key_press_modifiers(shortcut, Key::ArrowDown);
+    harness.run();
     assert_eq!(
-        harness.state().workspace.open_tabs,
-        [ToolId::JsonViewer, ToolId::Bcrypt]
+        active_tool(&harness),
+        Some(crate::registry::step_tool(Some(first), 1))
     );
+    harness.key_press_modifiers(shortcut, Key::ArrowUp);
+    harness.run();
+    assert_eq!(active_tool(&harness), Some(first));
 }
 
 #[test]
@@ -134,4 +181,221 @@ fn theme_button_cycles_the_theme() {
     harness.run();
     assert_eq!(harness.state().theme, ThemePreference::Light);
     harness.get_by_label("Theme: Light");
+}
+
+#[test]
+fn settings_menu_changes_a_preference() {
+    let mut harness = launch();
+    assert!(harness.state().settings.should_check_for_updates);
+    harness.get_by_label("Settings").click();
+    harness.run();
+    harness
+        .get_by_label("Check for updates when Oxbench starts")
+        .click();
+    harness.run();
+    assert!(!harness.state().settings.should_check_for_updates);
+}
+
+#[test]
+fn a_newer_release_is_announced_in_the_sidebar() {
+    let mut harness = launch();
+    assert!(harness.query_by_label("Update available").is_none());
+    harness.state_mut().updates = available_update();
+    harness.run();
+    harness.get_by_label("Update available");
+    harness.get_by_label_contains("Get 9.9.0");
+}
+
+fn available_update() -> UpdateChecker {
+    UpdateChecker::finished_with(UpdateStatus::Available {
+        version: "9.9.0".to_owned(),
+        page: "https://github.com/zahedul/oxbench/releases/tag/v9.9.0".to_owned(),
+    })
+}
+
+/// Renders screenshots for visual review. Run explicitly:
+/// `OXBENCH_SCREENSHOT_DIR=/some/dir cargo test -p oxbench-app render_screenshots -- --ignored`
+#[test]
+#[ignore = "writes PNG files; run on demand for visual review"]
+fn render_screenshots() {
+    let output_dir =
+        std::env::var("OXBENCH_SCREENSHOT_DIR").unwrap_or_else(|_| "target/screenshots".to_owned());
+    std::fs::create_dir_all(&output_dir).unwrap();
+    for (theme, theme_name) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1280.0, 820.0))
+            .with_theme(theme)
+            .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("home-new-{theme_name}"));
+        harness
+            .state_mut()
+            .workspace
+            .toggle_favorite(ToolId::JsonViewer);
+        harness.state_mut().workspace.open_tool(ToolId::JwtDecoder);
+        harness.state_mut().workspace.show_home();
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("home-{theme_name}"));
+
+        harness.state_mut().workspace.open_tool(ToolId::JsonViewer);
+        harness.run();
+        harness.get_by_label("Load sample").click();
+        harness.run();
+        save_render(
+            &mut harness,
+            &output_dir,
+            &format!("json-text-{theme_name}"),
+        );
+
+        harness.get_by_label("Tree").click();
+        harness.run();
+        save_render(
+            &mut harness,
+            &output_dir,
+            &format!("json-tree-{theme_name}"),
+        );
+
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        harness.run();
+        harness.event(Event::Text("ke".to_owned()));
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("palette-{theme_name}"));
+
+        harness.key_press(Key::Escape);
+        harness
+            .state_mut()
+            .workspace
+            .open_tool(ToolId::EpochConverter);
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("epoch-{theme_name}"));
+
+        harness.state_mut().workspace.open_tool(ToolId::JwtDecoder);
+        harness.run();
+        harness.get_by_label("Load sample").click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("jwt-{theme_name}"));
+        harness
+            .state_mut()
+            .workspace
+            .open_tool(ToolId::EpochConverter);
+        harness.run();
+
+        harness.get_by_label("Time zone").click();
+        harness.run();
+        save_render(
+            &mut harness,
+            &output_dir,
+            &format!("epoch-zones-{theme_name}"),
+        );
+        harness.key_press(Key::Escape);
+
+        let generators = [
+            (ToolId::HashGenerator, "hash"),
+            (ToolId::IdGenerator, "ids"),
+            (ToolId::RandomString, "random"),
+            (ToolId::PasswordGenerator, "password"),
+            (ToolId::Bcrypt, "bcrypt"),
+        ];
+        for (tool, name) in generators {
+            harness.state_mut().workspace.open_tool(tool);
+            harness.run();
+            save_render(&mut harness, &output_dir, &format!("{name}-{theme_name}"));
+        }
+
+        render_compare_and_network_tools(&mut harness, &output_dir, theme_name);
+        render_step_eight_tools(&mut harness, &output_dir, theme_name);
+
+        harness.state_mut().updates = available_update();
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::Button, "Settings")
+            .click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &format!("settings-{theme_name}"));
+    }
+}
+
+fn render_compare_and_network_tools(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    harness.state_mut().workspace.open_tool(ToolId::TextCompare);
+    harness.run();
+    harness.get_by_label("Load sample").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("compare-side-{theme_name}"));
+    harness.get_by_label("Inline").click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("compare-unified-{theme_name}"),
+    );
+
+    harness
+        .state_mut()
+        .workspace
+        .open_tool(ToolId::CidrCalculator);
+    harness.run();
+    harness.get_by_label("Load sample").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("cidr-subnet-{theme_name}"));
+    for (view, name) in [("Subnetting", "split"), ("Merge", "merge")] {
+        harness.get_by_label(view).click();
+        harness.run();
+        if view == "Merge" {
+            harness.get_by_label("Load sample").click();
+            harness.run();
+        }
+        save_render(harness, output_dir, &format!("cidr-{name}-{theme_name}"));
+    }
+}
+
+fn render_step_eight_tools(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    harness.state_mut().workspace.open_tool(ToolId::QrGenerator);
+    harness.run();
+    harness
+        .get_all_by_role(egui::accesskit::Role::MultilineTextInput)
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    harness.event(Event::Text("https://example.com/oxbench".to_owned()));
+    harness.run();
+    save_render(harness, output_dir, &format!("qr-{theme_name}"));
+
+    harness.state_mut().workspace.open_tool(ToolId::LoremIpsum);
+    harness.run();
+    save_render(harness, output_dir, &format!("lorem-{theme_name}"));
+
+    harness.state_mut().workspace.open_tool(ToolId::KeyPair);
+    for _ in 0..50 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.run();
+    save_render(harness, output_dir, &format!("keypair-{theme_name}"));
+
+    harness.state_mut().workspace.open_tool(ToolId::SavedClips);
+    harness.run();
+    for capture in [
+        "https://staging.example.com/login",
+        "Meeting notes: ship the redesign on Friday",
+        "postgres://app:s3cret@db.internal:5432/app",
+    ] {
+        queue_capture(&harness.ctx, Ok(capture.to_owned()));
+    }
+    harness.run();
+    harness.get_by_label("Done").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("saved-clips-{theme_name}"));
+}
+
+fn save_render(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, name: &str) {
+    let image = harness.render().unwrap();
+    image.save(format!("{output_dir}/{name}.png")).unwrap();
 }

@@ -1,0 +1,17 @@
+//! Oxbench's look: fonts, icons, colour palette and widget styling, defined once.
+
+pub mod backdrop;
+pub mod fonts;
+pub mod icons;
+pub mod paint;
+pub mod palette;
+mod visuals;
+pub mod window;
+
+use eframe::egui;
+
+/// Call once at startup (and in UI tests) before drawing anything.
+pub fn install_style(ctx: &egui::Context) {
+    fonts::install_fonts(ctx);
+    visuals::apply_visuals(ctx);
+}
