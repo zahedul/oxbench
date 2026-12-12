@@ -10,6 +10,7 @@ the app, see the [user guide](user-guide.md).
 - [Styling](#styling)
 - [Background work](#background-work)
 - [Saved Clips storage](#saved-clips-storage)
+- [Vault storage](#vault-storage)
 - [Testing](#testing)
 - [Code conventions](#code-conventions)
 - [CI and releases](#ci-and-releases)
@@ -157,6 +158,25 @@ previous result with a spinner while a new one runs.
 
 If the file can't be decrypted (wrong key, damaged file), loading reports it and saving is
 refused, so a bad key can never overwrite good data. Never log clip contents.
+
+## Vault storage
+
+`backend/vault/` holds the format; `panels/vault/` holds the screens.
+
+- `sealed.rs`: `vault.oxv` is `OXVAULT\0`, a version byte, the Argon2id cost, then two key slots
+  (password and recovery key). Each slot is a salt, a nonce and the 32-byte data key wrapped with
+  AES-256-GCM under a key derived with Argon2id. The contents follow: a nonce and the AES-256-GCM
+  ciphertext of the JSON item list, with the whole header as associated data, so editing any
+  header byte makes the file fail to open. Costs outside sane limits are refused before any
+  memory is allocated.
+- `recovery.rs`: the recovery key is 24 words from the EFF large word list (about 310 bits).
+- `store.rs`: writes `vault.oxv.tmp` owner-only, keeps the old file as `vault.oxv.bak`, then
+  renames the new file into place.
+- `entries.rs`: item types, fields, search (secret values are never searched) and reuse counts.
+
+Key derivation runs on a `JobSlot`, so unlocking never blocks the UI. Keys and decrypted
+contents are zeroized when dropped. Never log item contents. Tests use a tiny Argon2 cost and a
+temporary folder (`vault_folder()` never returns the real data folder under `cfg(test)`).
 
 ## Testing
 

@@ -19,6 +19,7 @@ pub mod registry;
 pub mod saved_clips;
 mod text_compare;
 pub mod tool;
+pub mod vault;
 
 use crate::panels::registry::ToolId;
 use crate::panels::tool::Tool;
@@ -37,6 +38,7 @@ use qr::QrGenerator;
 use random_string::RandomStringGenerator;
 use saved_clips::SavedClips;
 use text_compare::TextCompare;
+use vault::VaultTool;
 
 pub fn create_tool(id: ToolId) -> Box<dyn Tool> {
     match id {
@@ -55,5 +57,6 @@ pub fn create_tool(id: ToolId) -> Box<dyn Tool> {
         ToolId::LoremIpsum => Box::new(LoremIpsum::default()),
         ToolId::KeyPair => Box::new(KeyPairGenerator::default()),
         ToolId::SavedClips => Box::new(SavedClips::default()),
+        ToolId::Vault => Box::new(VaultTool::default()),
     }
 }

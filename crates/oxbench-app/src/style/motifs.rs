@@ -36,6 +36,7 @@ fn sketch_tool(sketch: &mut Sketch, id: ToolId) {
         ToolId::PasswordGenerator => sketch_padlock(sketch),
         ToolId::Bcrypt => sketch_rounds(sketch),
         ToolId::KeyPair => sketch_keys(sketch),
+        ToolId::Vault => sketch_safe(sketch),
         ToolId::SavedClips => sketch_clipboard(sketch),
         ToolId::IdGenerator => sketch_id_card(sketch),
         ToolId::RandomString => sketch_dice(sketch),
@@ -135,6 +136,20 @@ fn sketch_padlock(sketch: &mut Sketch) {
     for x in [34.0, 44.0, 56.0, 66.0] {
         sketch.dot((x, 12.0), 2.0);
     }
+}
+
+/// A safe: a door with a dial and a handle, standing on two feet.
+fn sketch_safe(sketch: &mut Sketch) {
+    sketch.rect((14.0, 16.0), (86.0, 82.0), 8.0);
+    sketch.rect((22.0, 24.0), (78.0, 74.0), 5.0);
+    sketch.circle((50.0, 49.0), 13.0);
+    sketch.dot((50.0, 49.0), 2.5);
+    for (x, y) in [(50.0, 32.0), (50.0, 66.0), (33.0, 49.0), (67.0, 49.0)] {
+        sketch.dot((x, y), 1.6);
+    }
+    sketch.line(&[(70.0, 42.0), (70.0, 56.0)]);
+    sketch.line(&[(24.0, 82.0), (24.0, 88.0)]);
+    sketch.line(&[(76.0, 82.0), (76.0, 88.0)]);
 }
 
 /// Nested diamonds, one per round of key stretching.

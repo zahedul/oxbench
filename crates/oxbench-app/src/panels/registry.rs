@@ -22,6 +22,7 @@ pub enum ToolId {
     LoremIpsum,
     KeyPair,
     SavedClips,
+    Vault,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,7 +60,7 @@ impl Category {
 
 impl ToolId {
     /// In the order the home screen lists them.
-    pub const ALL: [ToolId; 15] = [
+    pub const ALL: [ToolId; 16] = [
         ToolId::JsonViewer,
         ToolId::EpochConverter,
         ToolId::JwtDecoder,
@@ -67,6 +68,7 @@ impl ToolId {
         ToolId::PasswordGenerator,
         ToolId::Bcrypt,
         ToolId::KeyPair,
+        ToolId::Vault,
         ToolId::SavedClips,
         ToolId::IdGenerator,
         ToolId::RandomString,
@@ -227,6 +229,25 @@ impl ToolId {
                     "keychain",
                 ],
             ),
+            ToolId::Vault => (
+                "Vault",
+                Category::Security,
+                "Keep logins, API keys, SSH keys and secrets encrypted on this device.",
+                &[
+                    "vault",
+                    "password",
+                    "credential",
+                    "login",
+                    "secret",
+                    "api",
+                    "key",
+                    "ssh",
+                    "database",
+                    "env",
+                    "cloud",
+                    "encrypted",
+                ],
+            ),
             ToolId::KeyPair => (
                 "Key Pair Generator",
                 Category::Security,
@@ -265,6 +286,7 @@ impl ToolId {
             ToolId::PasswordGenerator => "\u{2022}\u{2022}",
             ToolId::Bcrypt => "$2",
             ToolId::KeyPair => "RSA",
+            ToolId::Vault => "VT",
             ToolId::SavedClips => "Cp",
             ToolId::IdGenerator => "ID",
             ToolId::RandomString => "x7",

@@ -22,7 +22,7 @@ A Rust-made workbench for developers.
 | Category | Tools |
 |---|---|
 | Data & network | JSON Viewer, Epoch Converter, Text Compare, Markdown Previewer, IP / CIDR Calculator |
-| Security | JWT Decoder, Hash Generator, Password Generator, Bcrypt, Key Pair Generator, Saved Clips |
+| Security | JWT Decoder, Hash Generator, Password Generator, Bcrypt, Key Pair Generator, Vault, Saved Clips |
 | Generators | UUID / ULID, Random String, QR Generator, Lorem Ipsum |
 
 Everything runs on this device; no tool makes a network call.
