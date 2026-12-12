@@ -2,6 +2,7 @@
 
 pub mod backdrop;
 pub mod fonts;
+pub mod hero_art;
 pub mod icons;
 pub mod paint;
 pub mod palette;
