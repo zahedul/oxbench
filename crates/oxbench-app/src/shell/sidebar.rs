@@ -10,7 +10,7 @@ use crate::update_check::CURRENT_VERSION;
 use crate::widgets::logo::show_logo;
 use crate::widgets::nav_row::{NavItem, show_collapsible_section, show_group_label, show_nav_row};
 use crate::widgets::pill::paint_dot;
-use crate::widgets::search_button::{SearchButtonSize, show_search_button};
+use crate::widgets::search_button::show_search_button;
 use crate::workspace::{SidebarSection, Workspace};
 
 const HOME_GLYPH: &str = "\u{2302}";
@@ -33,14 +33,7 @@ pub fn show_sidebar(
     } else {
         "Search tools"
     };
-    if show_search_button(
-        ui,
-        SearchButtonSize::Compact,
-        search_placeholder,
-        palette_shortcut,
-    )
-    .clicked()
-    {
+    if show_search_button(ui, search_placeholder, palette_shortcut).clicked() {
         actions.push(ShellAction::OpenPalette);
     }
     ui.add_space(4.0);

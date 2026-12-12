@@ -1,4 +1,4 @@
-//! The start screen: the logo and what Oxbench is, a search field, favorites, then every tool
+//! The start screen: the logo and what Oxbench is, favorites, then every tool
 //! as a grid of cards or a list.
 
 use eframe::egui::{self, Align2, Rect, Role, Sense, Shadow, Stroke, WidgetInfo};
@@ -15,7 +15,6 @@ use crate::widgets::card::CARD_RADIUS;
 use crate::widgets::glyph_tile::{TileSize, TileTone, paint_glyph_tile};
 use crate::widgets::logo::show_logo;
 use crate::widgets::pill::{Badge, show_badge};
-use crate::widgets::search_button::{SearchButtonSize, show_search_button};
 use crate::widgets::section_title::{paint_marker, show_page_section_title};
 use crate::workspace::{HomeLayout, Workspace};
 
@@ -32,24 +31,12 @@ const LIST_ROW_HEIGHT: f32 = 56.0;
 const LIST_GAP: f32 = 8.0;
 const TRAILING_WIDTH: f32 = 22.0;
 
-pub fn show_home(
-    ui: &mut egui::Ui,
-    workspace: &Workspace,
-    palette_shortcut: &str,
-    actions: &mut Vec<ShellAction>,
-) {
+pub fn show_home(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<ShellAction>) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             show_hero(ui);
-            ui.add_space(SECTION_GAP);
-            let placeholder = "Search tools by name or keyword\u{2026}";
-            if show_search_button(ui, SearchButtonSize::Large, placeholder, palette_shortcut)
-                .clicked()
-            {
-                actions.push(ShellAction::OpenPalette);
-            }
             let favorites: Vec<ToolMeta> = workspace.favorites.iter().map(|id| id.meta()).collect();
             if !favorites.is_empty() {
                 ui.add_space(SECTION_GAP);

@@ -183,12 +183,7 @@ impl OxbenchApp {
         }
     }
 
-    fn show_content(
-        &mut self,
-        ui: &mut egui::Ui,
-        palette_shortcut: &str,
-        actions: &mut Vec<ShellAction>,
-    ) {
+    fn show_content(&mut self, ui: &mut egui::Ui, actions: &mut Vec<ShellAction>) {
         let settings_view = SettingsView {
             settings: self.settings,
             desktop: &self.desktop_status,
@@ -202,7 +197,7 @@ impl OxbenchApp {
         show_page_header(ui, &header, actions);
         ui.add_space(CONTENT_GAP);
         let Some(id) = self.workspace.active_tool else {
-            show_home(ui, &self.workspace, palette_shortcut, actions);
+            show_home(ui, &self.workspace, actions);
             return;
         };
         let tool = self.tools.entry(id).or_insert_with(|| create_tool(id));
@@ -254,7 +249,7 @@ impl eframe::App for OxbenchApp {
                     })
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        self.show_content(ui, &palette_shortcut, &mut actions);
+                        self.show_content(ui, &mut actions);
                     });
             });
         self.palette.show(&ctx, &mut actions);
