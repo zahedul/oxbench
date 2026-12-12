@@ -8,7 +8,8 @@ use crate::APP_NAME;
 use crate::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{Weight, grotesk_family, icon_font, mono_font, text_family, text_font};
 use crate::style::icons;
-use crate::style::page_art::paint_card_art;
+use crate::style::motifs::Motif;
+use crate::style::page_art::{CARD_ART_WIDTH, paint_card_art};
 use crate::style::paint::paint_dashed_rect;
 use crate::style::palette::Palette;
 use crate::update_check::CURRENT_VERSION;
@@ -28,7 +29,6 @@ const CARD_GAP: f32 = 12.0;
 const CARD_PADDING_LEFT: f32 = 14.0;
 const CARD_PADDING_RIGHT: f32 = 16.0;
 const CARD_TEXT_GAP: f32 = 14.0;
-const TRAILING_WIDTH: f32 = 22.0;
 
 pub fn show_home(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<ShellAction>) {
     egui::ScrollArea::vertical()
@@ -244,9 +244,8 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Respon
     paint_card_art(
         ui.painter(),
         rect,
-        f32::from(CARD_RADIUS),
         &palette,
-        tool_position(tool.id),
+        Motif::Tool(tool.id),
         response.hovered(),
     );
     let tile_side = TileSize::Large.side();
@@ -266,7 +265,7 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Respon
         &palette,
     );
     let text_left = tile.right() + CARD_TEXT_GAP;
-    let text_width = rect.right() - CARD_PADDING_RIGHT - TRAILING_WIDTH - text_left;
+    let text_width = rect.right() - CARD_PADDING_RIGHT - CARD_ART_WIDTH - text_left;
     paint_tool_text(
         ui,
         egui::pos2(text_left, rect.center().y),
@@ -275,13 +274,7 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Respon
         2,
         &palette,
     );
-    paint_trailing(ui.painter(), rect, &palette, response.hovered());
     response
-}
-
-/// The tool's place in the registry, so each card keeps the same artwork wherever it shows.
-fn tool_position(id: ToolId) -> usize {
-    ToolId::ALL.iter().position(|tool| *tool == id).unwrap_or(0)
 }
 
 fn interact_with_tool(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Response {
@@ -383,20 +376,6 @@ fn paint_tool_text(
         egui::pos2(left_center.x, summary_top),
         summary,
         palette.text_weak,
-    );
-}
-
-/// A chevron on the hovered card.
-fn paint_trailing(painter: &egui::Painter, rect: Rect, palette: &Palette, is_hovered: bool) {
-    if !is_hovered {
-        return;
-    }
-    painter.text(
-        egui::pos2(rect.right() - CARD_PADDING_RIGHT, rect.center().y),
-        Align2::RIGHT_CENTER,
-        icons::CARET_RIGHT,
-        icon_font(16.0),
-        palette.accent_text,
     );
 }
 

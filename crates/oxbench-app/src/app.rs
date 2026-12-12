@@ -14,6 +14,7 @@ use crate::shell::sidebar::show_sidebar;
 use crate::shell::{FAVORITE_KEYS, ShellAction};
 use crate::style::backdrop::{paint_canvas, paint_pattern};
 use crate::style::install_style;
+use crate::style::motifs::Motif;
 use crate::style::page_art::paint_page_art;
 use crate::style::palette::Palette;
 use crate::style::window::match_window_theme;
@@ -250,7 +251,13 @@ impl eframe::App for OxbenchApp {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 paint_pattern(ui.painter(), ui.max_rect(), &palette);
-                paint_page_art(ui.painter(), ui.max_rect(), &palette, self.page_number());
+                paint_page_art(
+                    ui.painter(),
+                    ui.max_rect(),
+                    &palette,
+                    self.workspace.active_tool.map_or(Motif::Home, Motif::Tool),
+                    self.page_number(),
+                );
                 egui::Frame::default()
                     .inner_margin(egui::Margin {
                         left: 32,

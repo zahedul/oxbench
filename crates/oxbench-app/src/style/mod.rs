@@ -3,6 +3,7 @@
 pub mod backdrop;
 pub mod fonts;
 pub mod icons;
+pub mod motifs;
 pub mod page_art;
 pub mod paint;
 pub mod palette;
