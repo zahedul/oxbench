@@ -7,7 +7,7 @@ mod tests;
 use std::path::Path;
 
 use eframe::egui;
-use egui_commonmark::{CommonMarkCache, CommonMarkScrollOptions, CommonMarkViewer};
+use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use oxbench_core::markdown::{
     AnchoredMarkdown, Heading, MarkdownStats, anchor_headings, find_document_title,
     measure_markdown, render_html, render_html_page,
@@ -23,6 +23,7 @@ use crate::widgets::icon_button::show_small_button;
 use crate::widgets::panel_card::{BodyPadding, show_panel_card};
 use crate::widgets::section_title::show_section_title;
 use crate::widgets::status::{StatusTone, show_status};
+use crate::widgets::view_tabs::show_small_tabs;
 
 const SAMPLE_MARKDOWN: &str = r"# Release checklist
 
@@ -64,7 +65,7 @@ const OUTLINE_WIDTH: f32 = 220.0;
 const OUTLINE_INDENT: f32 = 12.0;
 const FOOTER_HEIGHT: f32 = 20.0;
 const MIN_BODY_HEIGHT: f32 = 160.0;
-const PREVIEW_MARGIN: i8 = 18;
+const PREVIEW_MARGIN: f32 = 20.0;
 /// How far body text moves from the normal text colour towards the weak one in the preview.
 const BODY_TEXT_SOFTENING: f32 = 0.55;
 const DEFAULT_FILE_STEM: &str = "document";
@@ -72,6 +73,8 @@ const SAVE_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
 const OPEN_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
+const SWITCH_VIEW_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::E);
 
 /// Everything derived from the text, rebuilt only when it changes.
 #[derive(Default)]
@@ -91,10 +94,36 @@ impl Rendered {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DocumentView {
+    #[default]
+    Markdown,
+    Preview,
+}
+
+impl DocumentView {
+    const ALL: [DocumentView; 2] = [DocumentView::Markdown, DocumentView::Preview];
+
+    const fn label(self) -> &'static str {
+        match self {
+            DocumentView::Markdown => "Markdown",
+            DocumentView::Preview => "Preview",
+        }
+    }
+
+    const fn other(self) -> Self {
+        match self {
+            DocumentView::Markdown => DocumentView::Preview,
+            DocumentView::Preview => DocumentView::Markdown,
+        }
+    }
+}
+
 pub struct MarkdownPreviewer {
     input: String,
     /// The file last opened or saved, offered again as the name to save under.
     file_name: Option<String>,
+    view: DocumentView,
     is_outline_shown: bool,
     is_input_changed: bool,
     rendered: Rendered,
@@ -107,6 +136,7 @@ impl Default for MarkdownPreviewer {
         Self {
             input: String::new(),
             file_name: None,
+            view: DocumentView::default(),
             is_outline_shown: true,
             is_input_changed: false,
             rendered: Rendered::default(),
@@ -146,7 +176,10 @@ impl MarkdownPreviewer {
     fn open_file(&mut self, path: &Path) {
         let file_name = describe_file_name(path);
         match std::fs::read_to_string(path) {
-            Ok(text) => self.replace_input(text, Some(file_name)),
+            Ok(text) => {
+                self.replace_input(text, Some(file_name));
+                self.view = DocumentView::Preview;
+            }
             Err(error) => {
                 self.notice = Some((
                     StatusTone::Error,
@@ -227,7 +260,7 @@ impl MarkdownPreviewer {
             ui.add_space(6.0);
             if ui
                 .add(egui::Button::new("Outline").selected(self.is_outline_shown))
-                .on_hover_text("List the headings beside the editor")
+                .on_hover_text("List the headings beside the document")
                 .clicked()
             {
                 self.is_outline_shown = !self.is_outline_shown;
@@ -235,9 +268,11 @@ impl MarkdownPreviewer {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Clear").clicked() {
                     self.replace_input(String::new(), None);
+                    self.view = DocumentView::Markdown;
                 }
                 if ui.button("Load sample").clicked() {
                     self.replace_input(SAMPLE_MARKDOWN.to_owned(), None);
+                    self.view = DocumentView::Preview;
                 }
             });
         });
@@ -249,14 +284,13 @@ impl MarkdownPreviewer {
         } else {
             0.0
         };
-        let pane_width = ((ui.available_width() - outline_space - PANE_GAP) / 2.0).floor();
+        let document_width = (ui.available_width() - outline_space).floor();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = PANE_GAP;
             if self.is_outline_shown {
                 self.show_outline_pane(ui, egui::vec2(OUTLINE_WIDTH, height));
             }
-            self.show_editor_pane(ui, egui::vec2(pane_width, height));
-            self.show_preview_pane(ui, egui::vec2(pane_width, height));
+            self.show_document_pane(ui, egui::vec2(document_width, height));
         });
     }
 
@@ -276,53 +310,29 @@ impl MarkdownPreviewer {
             },
         );
         if let Some(anchor) = target {
+            self.view = DocumentView::Preview;
             self.preview_cache
                 .scroll_to_heading(&preview_id(), Some(anchor));
         }
     }
 
-    fn show_editor_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
-        let title = self
-            .file_name
-            .clone()
-            .unwrap_or_else(|| "Markdown".to_owned());
+    /// One card that shows either the Markdown or the rendered page, so each gets the full width.
+    fn show_document_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
+        let mut should_export = false;
         let mut is_changed = false;
         show_panel_card(
             ui,
-            "markdown_input_card",
-            size,
-            BodyPadding::EdgeToEdge,
-            &mut self.input,
-            |ui, _| {
-                show_section_title(ui, &title);
-            },
-            |ui, input| {
-                is_changed = show_numbered_editor(
-                    ui,
-                    "markdown_input",
-                    input,
-                    "Write or paste Markdown here",
-                    Syntax::Plain,
-                )
-                .changed();
-            },
-        );
-        if is_changed {
-            self.notice = None;
-            self.is_input_changed = true;
-        }
-    }
-
-    fn show_preview_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
-        let mut should_export = false;
-        show_panel_card(
-            ui,
-            "markdown_preview_card",
+            "markdown_document_card",
             size,
             BodyPadding::EdgeToEdge,
             self,
             |ui, previewer| {
-                show_section_title(ui, "Preview");
+                let options = DocumentView::ALL.map(|view| (view, view.label()));
+                show_small_tabs(ui, &mut previewer.view, &options);
+                if let Some(file_name) = &previewer.file_name {
+                    ui.add_space(10.0);
+                    show_meta(ui, file_name);
+                }
                 let has_text = !previewer.input.trim().is_empty();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -331,8 +341,24 @@ impl MarkdownPreviewer {
                     show_copy_text_button(ui, "Copy HTML", &previewer.rendered.html);
                 });
             },
-            |ui, previewer| previewer.show_preview(ui),
+            |ui, previewer| match previewer.view {
+                DocumentView::Markdown => {
+                    is_changed = show_numbered_editor(
+                        ui,
+                        "markdown_input",
+                        &mut previewer.input,
+                        "Write or paste Markdown here",
+                        Syntax::Plain,
+                    )
+                    .changed();
+                }
+                DocumentView::Preview => previewer.show_preview(ui),
+            },
         );
+        if is_changed {
+            self.notice = None;
+            self.is_input_changed = true;
+        }
         if should_export {
             self.export_html();
         }
@@ -340,10 +366,10 @@ impl MarkdownPreviewer {
 
     fn show_preview(&mut self, ui: &mut egui::Ui) {
         if self.input.trim().is_empty() {
-            ui.add_space(f32::from(PREVIEW_MARGIN));
+            ui.add_space(PREVIEW_MARGIN);
             ui.horizontal(|ui| {
-                ui.add_space(f32::from(PREVIEW_MARGIN));
-                ui.weak("The rendered page appears here.");
+                ui.add_space(PREVIEW_MARGIN);
+                ui.weak("Nothing to preview yet. Write some Markdown first.");
             });
             return;
         }
@@ -356,18 +382,29 @@ impl MarkdownPreviewer {
         visuals.widgets.noninteractive.fg_stroke.color = palette
             .text
             .lerp_to_gamma(palette.text_weak, BODY_TEXT_SOFTENING);
-        let scroll_options =
-            CommonMarkScrollOptions::default().content_margin(egui::Margin::same(PREVIEW_MARGIN));
-        CommonMarkViewer::new()
-            .enable_scroll_to_heading(true)
-            .show_alt_text_on_hover(true)
-            .show_scrollable(
-                preview_id(),
-                ui,
-                &mut self.preview_cache,
-                &scroll_options,
-                &self.rendered.anchored.text,
-            );
+        egui::ScrollArea::vertical()
+            .id_salt("markdown_preview_scroll")
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let page_width = ui.available_width() - 2.0 * PREVIEW_MARGIN;
+                ui.add_space(PREVIEW_MARGIN);
+                ui.horizontal_top(|ui| {
+                    ui.add_space(PREVIEW_MARGIN);
+                    ui.vertical(|ui| {
+                        ui.set_width(page_width);
+                        CommonMarkViewer::new()
+                            .enable_scroll_to_heading(true)
+                            .show_alt_text_on_hover(true)
+                            .show_with_id(
+                                preview_id(),
+                                ui,
+                                &mut self.preview_cache,
+                                &self.rendered.anchored.text,
+                            );
+                    });
+                });
+                ui.add_space(PREVIEW_MARGIN);
+            });
     }
 
     fn show_footer(&self, ui: &mut egui::Ui) {
@@ -376,11 +413,14 @@ impl MarkdownPreviewer {
             ui.spacing_mut().item_spacing.x = 16.0;
             let save = ui.ctx().format_shortcut(&SAVE_SHORTCUT);
             let open = ui.ctx().format_shortcut(&OPEN_SHORTCUT);
+            let switch = ui.ctx().format_shortcut(&SWITCH_VIEW_SHORTCUT);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
-                    egui::RichText::new(format!("{open} to open · {save} to save"))
-                        .font(text_font(12.5, Weight::Regular))
-                        .color(palette.text_weak),
+                    egui::RichText::new(format!(
+                        "{switch} to switch view · {open} to open · {save} to save"
+                    ))
+                    .font(text_font(12.5, Weight::Regular))
+                    .color(palette.text_weak),
                 );
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     self.show_footer_facts(ui, &palette);
@@ -398,7 +438,7 @@ impl MarkdownPreviewer {
             show_status(
                 ui,
                 StatusTone::Neutral,
-                "Write Markdown on the left, or open a .md file.",
+                "Write Markdown, or open a .md file.",
             );
             return;
         }
@@ -427,6 +467,9 @@ impl Tool for MarkdownPreviewer {
         }
         if ui.input_mut(|input| input.consume_shortcut(&SAVE_SHORTCUT)) && !self.input.is_empty() {
             self.save_markdown();
+        }
+        if ui.input_mut(|input| input.consume_shortcut(&SWITCH_VIEW_SHORTCUT)) {
+            self.view = self.view.other();
         }
         self.rerender_if_changed();
         self.show_toolbar(ui);
@@ -488,6 +531,14 @@ fn show_outline(ui: &mut egui::Ui, headings: &[Heading]) -> Option<String> {
             }
         });
     clicked
+}
+
+fn show_meta(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(mono_font(12.0, Weight::Regular))
+            .color(Palette::of(ui).text_faint),
+    );
 }
 
 fn describe_file_name(path: &Path) -> String {

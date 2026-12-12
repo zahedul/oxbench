@@ -5,7 +5,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
-use super::MarkdownPreviewer;
+use super::{DocumentView, MarkdownPreviewer};
 use crate::style::install_style;
 use crate::tool::Tool;
 
@@ -39,10 +39,12 @@ fn preview_heading_top(harness: &Harness<'_, MarkdownPreviewer>, title: &str) ->
 
 #[test]
 fn starts_with_a_hint() {
-    let harness = open_previewer();
-    harness.get_by_label("Write Markdown on the left, or open a .md file.");
-    harness.get_by_label("The rendered page appears here.");
+    let mut harness = open_previewer();
+    harness.get_by_label("Write Markdown, or open a .md file.");
     harness.get_by_label("Headings appear here.");
+    harness.get_by_role_and_label(Role::Tab, "Preview").click();
+    harness.run();
+    harness.get_by_label("Nothing to preview yet. Write some Markdown first.");
 }
 
 #[test]
@@ -64,17 +66,17 @@ fn typing_renders_the_preview_and_counts() {
     harness.get_by_label("3 lines");
     harness.get_by_label("5 words");
     harness.get_by_label("1 heading");
-    assert!(
-        harness.query_all_by_label("Hello").count() >= 2,
-        "outline and preview"
-    );
+    harness.get_by_role_and_label(Role::Tab, "Preview").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Label, "Hello");
 }
 
 #[test]
-fn the_sample_lists_its_headings_in_the_outline() {
+fn the_sample_opens_in_the_preview_and_fills_the_outline() {
     let mut harness = open_previewer();
     harness.get_by_label("Load sample").click();
     harness.run();
+    assert_eq!(harness.state().view, DocumentView::Preview);
     for title in [
         "Release checklist",
         "Before you tag",
@@ -94,11 +96,12 @@ fn the_sample_lists_its_headings_in_the_outline() {
 fn clicking_an_outline_heading_scrolls_the_preview_to_it() {
     let filler = "A line of text that pads the page.\n\n".repeat(80);
     let mut harness = open_previewer_with(&format!("# Top\n\n{filler}## Far below\n\n{filler}"));
-    assert!(preview_heading_top(&harness, "Far below") > 720.0);
+    assert_eq!(harness.state().view, DocumentView::Markdown);
     harness
         .get_by_role_and_label(Role::Button, "Far below")
         .click();
     harness.run();
+    assert_eq!(harness.state().view, DocumentView::Preview);
     let top = preview_heading_top(&harness, "Far below");
     assert!((0.0..400.0).contains(&top), "the heading is at {top}");
 }
@@ -141,7 +144,18 @@ fn clear_empties_the_editor_and_forgets_the_file() {
     harness.run();
     assert_eq!(harness.state().input, "");
     assert_eq!(harness.state().file_stem(), "document");
-    harness.get_by_label("The rendered page appears here.");
+    assert_eq!(harness.state().view, DocumentView::Markdown);
+}
+
+#[test]
+fn the_shortcut_switches_between_markdown_and_preview() {
+    let mut harness = open_previewer_with("# Title");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    harness.run();
+    assert_eq!(harness.state().view, DocumentView::Preview);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::E);
+    harness.run();
+    assert_eq!(harness.state().view, DocumentView::Markdown);
 }
 
 /// Images aren't loaded at all: the app has no network or file image loader, so Oxbench stays

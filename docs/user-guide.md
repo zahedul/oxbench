@@ -42,6 +42,7 @@ On Windows and Linux, read Ctrl for ⌘ and Alt for ⌥.
 | ⌘K | Open the command palette |
 | ⌘1 to ⌘9 | Open favorite 1 to 9 |
 | ⌥⌘↓ / ⌥⌘↑ | Next / previous tool, in sidebar order |
+| ⌘E | Switch between Markdown and Preview in the Markdown Previewer |
 | ⌘O / ⌘S | Open / save a file in the Markdown Previewer |
 | ⇧⌘Space | Bring Oxbench to the front from any app (Ctrl+Alt+Space elsewhere) |
 | ⌃⌘V | Save the clipboard to Saved Clips from any app (Ctrl+Alt+V elsewhere) |
@@ -80,9 +81,10 @@ Errors point to the line and column.
 **Unified**, with changed words highlighted. You can ignore case or whitespace, **Swap** the two
 sides, and **Copy patch** to copy a unified diff.
 
-**Markdown Previewer.** Write or paste Markdown on the left and see the page rendered on the
-right as you type, with GitHub's tables, task lists, strikethrough and footnotes, and coloured
-code blocks.
+**Markdown Previewer.** Write or paste Markdown in the **Markdown** tab, then switch to
+**Preview** (⌘E switches between them) to see the page rendered, with GitHub's tables, task
+lists, strikethrough and footnotes, and coloured code blocks. Opening a file or the sample
+shows the preview straight away.
 - **Outline**: the headings, indented by level. Click one to jump to it in the preview. Hide
   it with **Outline** in the toolbar.
 - **Open file…** (⌘O) and **Save…** (⌘S) read and write `.md` files.
