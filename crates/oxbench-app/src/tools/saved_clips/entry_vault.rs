@@ -1,4 +1,5 @@
-//! Keeps clips in a credential store as one entry per clip, plus one entry listing their ids.
+//! How an earlier version kept clips: one credential-store entry per clip, plus one listing
+//! their ids. Only read now, to move those clips into the encrypted file (see `migrate`).
 //!
 //! Windows caps an entry at 2,560 bytes, less than a large private key, so a value longer than
 //! `PART_BYTES` is split across numbered part entries. Its own entry then holds only a marker
@@ -6,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::migrate::LegacyVault;
 use super::vault::{Clip, ClipVault};
 
 const INDEX_ACCOUNT: &str = "index";
@@ -140,6 +142,17 @@ impl<S: SecretStore> ClipVault for EntryVault<S> {
     }
 }
 
+impl<S: SecretStore> LegacyVault for EntryVault<S> {
+    /// Removes every clip and then the index, so a later load finds nothing to move.
+    fn remove_all(&mut self) -> Result<(), String> {
+        for id in &self.ids {
+            self.remove_value(&clip_account(id))?;
+        }
+        self.ids.clear();
+        self.remove_value(INDEX_ACCOUNT)
+    }
+}
+
 fn clip_account(id: &str) -> String {
     format!("{CLIP_ACCOUNT_PREFIX}{id}")
 }
@@ -260,6 +273,16 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(reopen(vault).load().unwrap().len(), 300);
+    }
+
+    #[test]
+    fn removing_all_leaves_no_entries() {
+        let mut vault = EntryVault::new(MapStore::default());
+        vault.put(&clip("a", &"x".repeat(9000))).unwrap();
+        vault.put(&clip("b", "short")).unwrap();
+        vault.remove_all().unwrap();
+        assert_eq!(accounts(&vault), Vec::<String>::new());
+        assert_eq!(reopen(vault).load().unwrap(), []);
     }
 
     #[test]

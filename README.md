@@ -33,8 +33,9 @@ A Rust-made workbench for developers.
 - **Global shortcut**: ⇧⌘Space on macOS, Ctrl+Alt+Space on Windows and Linux (X11), brings
   Oxbench to the front from any app.
 - **Save the clipboard**: ⌃⌘V on macOS, Ctrl+Alt+V on Windows and Linux (X11), saves what you
-  just copied to Saved Clips. Clips are kept in the system keychain (macOS Keychain, Windows
-  Credential Manager, or the Secret Service on Linux), never in a plain file.
+  just copied to Saved Clips. Clips are kept in one AES-256-GCM encrypted file whose key lives
+  in the system keychain (macOS Keychain, Windows Credential Manager, or the Secret Service on
+  Linux), so they are never stored in plain text.
 - **Menu bar icon** (system tray on Windows) with a menu to open any tool. Not on Linux.
 - **Update check**: at launch, asks GitHub for the latest release and links to it when newer.
   Nothing is downloaded or installed automatically.

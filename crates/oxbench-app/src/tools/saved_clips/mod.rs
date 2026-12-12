@@ -1,9 +1,11 @@
-//! Saved Clips: keep what someone sent you (a password, a token, a link) in the system
-//! keychain, with a label to find it by. The global shortcut saves the clipboard from any app.
+//! Saved Clips: keep what someone sent you (a password, a token, a link), encrypted under a key
+//! in the system keychain, with a label to find it by. The global shortcut saves the clipboard from any app.
 
 mod entry_vault;
+mod file_vault;
 #[cfg(not(test))]
 mod keychain;
+mod migrate;
 #[cfg(test)]
 mod tests;
 mod vault;
@@ -334,7 +336,8 @@ impl SavedClips {
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(format!(
-                    "Kept encrypted in your {STORE_NAME}. Nothing leaves this device."
+                    "Encrypted on this device with a key kept in your {STORE_NAME}. Nothing \
+                     leaves this device."
                 ))
                 .size(12.0)
                 .color(palette.text_faint),
