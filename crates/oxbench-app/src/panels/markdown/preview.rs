@@ -7,6 +7,7 @@ use eframe::egui::{self, Sense, Stroke};
 use super::code_view::{HighlightCache, show_code_block};
 use super::er_view::show_mermaid_block;
 use super::inline_text::{TextLook, layout_inlines, show_inline_galley};
+use super::scroll_rail::{RAIL_GUTTER, ScrollMetrics, show_scroll_rail};
 use super::table_view::show_table;
 use crate::style::fonts::{Weight, mono_font, text_font};
 use crate::style::palette::Palette;
@@ -30,6 +31,8 @@ pub struct PreviewState {
     highlights: HighlightCache,
     /// The heading to bring to the top on the next frame.
     pending_anchor: Option<String>,
+    /// Where the scrollbar was dragged to, applied on the next frame.
+    pending_offset: Option<f32>,
 }
 
 impl PreviewState {
@@ -50,11 +53,15 @@ pub struct PreviewOutput {
     pub current_anchor: Option<String>,
     /// A heading that was asked for but isn't in the document.
     pub missing_anchor: Option<String>,
+    /// How far through the page the reader is, from 0 to 1.
+    pub read_fraction: f32,
 }
 
+/// Draws the page. `section_anchors` are the headings marked on the scrollbar.
 pub fn show_preview(
     ui: &mut egui::Ui,
     blocks: &[Block],
+    section_anchors: &[&str],
     state: &mut PreviewState,
 ) -> PreviewOutput {
     let palette = Palette::of(ui);
@@ -66,24 +73,43 @@ pub fn show_preview(
         clicked_link: None,
         quote_depth: 0,
     };
-    let mut viewport_top = 0.0;
-    egui::ScrollArea::vertical()
+    let mut scroll_area = egui::ScrollArea::vertical()
         .id_salt("markdown_preview_scroll")
         .auto_shrink(false)
-        .show(ui, |ui| {
-            viewport_top = ui.clip_rect().top();
-            egui::Frame::new()
-                .inner_margin(egui::Margin::same(PAGE_MARGIN))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    renderer.show_blocks(ui, blocks, BLOCK_GAP);
-                });
-        });
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    if let Some(offset) = state.pending_offset.take() {
+        scroll_area = scroll_area.vertical_scroll_offset(offset);
+    }
+    let scrolled = scroll_area.show(ui, |ui| {
+        egui::Frame::new()
+            .inner_margin(page_margin())
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 0.0;
+                renderer.show_blocks(ui, blocks, BLOCK_GAP);
+            });
+    });
+    let view = scrolled.inner_rect;
+    let metrics = ScrollMetrics {
+        offset: scrolled.state.clamped_offset().y,
+        view_height: view.height(),
+        content_height: scrolled.content_size.y,
+    };
+    let page_top = view.top() - metrics.offset;
+    let section_tops: Vec<f32> = renderer
+        .heading_tops
+        .iter()
+        .filter(|(anchor, _)| section_anchors.contains(&anchor.as_str()))
+        .map(|(_, top)| top - page_top)
+        .collect();
+    if let Some(offset) = show_scroll_rail(ui, view, metrics, &section_tops) {
+        state.pending_offset = Some(offset);
+        ui.ctx().request_repaint();
+    }
     let current_anchor = renderer
         .heading_tops
         .iter()
-        .take_while(|(_, top)| *top <= viewport_top + READING_LINE)
+        .take_while(|(_, top)| *top <= view.top() + READING_LINE)
         .last()
         .or(renderer.heading_tops.first())
         .map(|(anchor, _)| anchor.clone());
@@ -91,6 +117,17 @@ pub fn show_preview(
         clicked_link: renderer.clicked_link,
         current_anchor,
         missing_anchor: renderer.pending_anchor,
+        read_fraction: metrics.read_fraction(),
+    }
+}
+
+/// The page's padding, wider on the right where the scrollbar sits.
+fn page_margin() -> egui::Margin {
+    egui::Margin {
+        left: PAGE_MARGIN,
+        right: PAGE_MARGIN + RAIL_GUTTER,
+        top: PAGE_MARGIN,
+        bottom: PAGE_MARGIN,
     }
 }
 

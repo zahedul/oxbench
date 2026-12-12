@@ -5,6 +5,7 @@ mod code_view;
 mod er_view;
 mod inline_text;
 mod preview;
+mod scroll_rail;
 mod table_view;
 
 #[cfg(test)]
@@ -162,6 +163,8 @@ pub struct MarkdownPreviewer {
     rendered: Rendered,
     preview: PreviewState,
     current_anchor: Option<String>,
+    /// How far through the page the reader is, from 0 to 1, as of the last frame.
+    read_fraction: f32,
     notice: Option<(StatusTone, String)>,
 }
 
@@ -461,12 +464,7 @@ impl MarkdownPreviewer {
     }
 
     fn show_preview_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
-        let section_number = self.current_anchor.as_deref().and_then(|anchor| {
-            self.rendered
-                .sections
-                .iter()
-                .position(|section| section.anchor == anchor)
-        });
+        let progress = self.reading_progress();
         let mut clicked_link = None;
         show_panel_card(
             ui,
@@ -476,11 +474,11 @@ impl MarkdownPreviewer {
             self,
             |ui, _| {
                 show_section_title(ui, "Preview");
-                if let Some(index) = section_number {
+                if let Some(progress) = &progress {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            egui::RichText::new(format!("Section {}", index + 1))
-                                .font(text_font(12.5, Weight::Medium))
+                            egui::RichText::new(progress)
+                                .font(mono_font(12.0, Weight::Medium))
                                 .color(Palette::of(ui).text_weak),
                         );
                     });
@@ -505,7 +503,19 @@ impl MarkdownPreviewer {
             });
             return None;
         }
-        let output = show_preview(ui, &self.rendered.blocks, &mut self.preview);
+        let section_anchors: Vec<&str> = self
+            .rendered
+            .sections
+            .iter()
+            .map(|section| section.anchor.as_str())
+            .collect();
+        let output = show_preview(
+            ui,
+            &self.rendered.blocks,
+            &section_anchors,
+            &mut self.preview,
+        );
+        self.read_fraction = output.read_fraction;
         let current_anchor = output
             .current_anchor
             .and_then(|anchor| self.outline_entry_for(&anchor));
@@ -521,6 +531,21 @@ impl MarkdownPreviewer {
             ));
         }
         output.clicked_link
+    }
+
+    /// "8% READ · SECTION 1 OF 13" for the preview's header.
+    fn reading_progress(&self) -> Option<String> {
+        let sections = &self.rendered.sections;
+        let anchor = self.current_anchor.as_deref()?;
+        let index = sections
+            .iter()
+            .position(|section| section.anchor == anchor)?;
+        let percent = (self.read_fraction * 100.0).round();
+        Some(format!(
+            "{percent}% READ · SECTION {} OF {}",
+            index + 1,
+            sections.len()
+        ))
     }
 
     /// The outline lists top-level sections only; a sub-heading belongs to the section above it,

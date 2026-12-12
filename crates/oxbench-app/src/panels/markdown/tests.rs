@@ -98,7 +98,7 @@ fn the_sample_opens_in_the_preview_with_its_sections() {
     }
     harness.get_by_label_contains("1 TABLE · 1 DIAGRAM");
     harness.get_by_label("MERMAID · ERDIAGRAM");
-    harness.get_by_label("Section 1");
+    harness.get_by_label_contains("SECTION 1 OF");
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn clicking_a_section_scrolls_to_it_and_marks_it() {
         "# Title\n\n## First\n\n{filler}## Far below\n\n{filler}"
     ));
     assert!(preview_text_top(&harness, "Far below") > 720.0);
-    harness.get_by_label("Section 1");
+    harness.get_by_label_contains("SECTION 1 OF");
     harness
         .get_all_by_label("Far below")
         .next()
@@ -117,7 +117,7 @@ fn clicking_a_section_scrolls_to_it_and_marks_it() {
     harness.run();
     let top = preview_text_top(&harness, "Far below");
     assert!((0.0..400.0).contains(&top), "the heading is at {top}");
-    harness.get_by_label("Section 2");
+    harness.get_by_label_contains("SECTION 2 OF");
 }
 
 #[test]
