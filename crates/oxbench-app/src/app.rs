@@ -177,7 +177,6 @@ impl OxbenchApp {
                 ctx.set_theme(theme);
                 match_window_theme(ctx, theme);
             }
-            ShellAction::SetHomeLayout(layout) => self.workspace.home_layout = layout,
             ShellAction::ChangeSettings(settings) => self.change_settings(settings),
             ShellAction::CheckForUpdates => self.updates.start(ctx),
         }
