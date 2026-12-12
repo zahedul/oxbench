@@ -1,13 +1,12 @@
 //! The start screen: the logo and what Oxbench is, then favorites and recently used tools.
 //! Every tool is already in the sidebar, so the home screen doesn't list them again.
 
-use eframe::egui::{self, Align2, Rect, Role, Sense, Shadow, Shape, Stroke, WidgetInfo};
+use eframe::egui::{self, Align2, Rect, Role, Sense, Shadow, Stroke, WidgetInfo};
 
 use super::ShellAction;
 use crate::APP_NAME;
 use crate::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{Weight, grotesk_family, icon_font, mono_font, text_family, text_font};
-use crate::style::hero_art::hero_art;
 use crate::style::icons;
 use crate::style::paint::paint_dashed_rect;
 use crate::style::palette::Palette;
@@ -35,7 +34,8 @@ pub fn show_home(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<She
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            show_hero_banner(ui);
+            ui.add_space(8.0);
+            show_hero(ui);
             let favorites: Vec<ToolMeta> = workspace.favorites.iter().map(|id| id.meta()).collect();
             ui.add_space(SECTION_GAP);
             show_section_heading(ui, "Favorites");
@@ -64,26 +64,6 @@ fn recent_tools(workspace: &Workspace) -> Vec<ToolMeta> {
         .filter(|id| !workspace.is_favorite(**id))
         .map(|id| id.meta())
         .collect()
-}
-
-/// The hero on top of its artwork, which is painted once the hero's size is known.
-fn show_hero_banner(ui: &mut egui::Ui) {
-    let art_slot = ui.painter().add(Shape::Noop);
-    let banner = egui::Frame::NONE
-        .inner_margin(egui::Margin {
-            left: 30,
-            right: 30,
-            top: 28,
-            bottom: 40,
-        })
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            show_hero(ui);
-        })
-        .response
-        .rect;
-    ui.painter()
-        .set(art_slot, hero_art(banner, &Palette::of(ui)));
 }
 
 fn show_hero(ui: &mut egui::Ui) {
