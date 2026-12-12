@@ -5,9 +5,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
 use super::OxbenchApp;
-use crate::registry::ToolId;
-use crate::tools::saved_clips::queue_capture;
-use crate::update_check::{UpdateChecker, UpdateStatus};
+use crate::backend::update_check::{UpdateChecker, UpdateStatus};
+use crate::panels::registry::ToolId;
+use crate::panels::saved_clips::queue_capture;
 
 fn launch() -> Harness<'static, OxbenchApp> {
     // The size the design is drawn at, so the whole sidebar is on screen.
@@ -150,7 +150,9 @@ fn clicking_a_section_title_folds_its_tools() {
     assert_eq!(sidebar_rows(&harness), 1);
     harness.get_by_label("Data & network").click();
     harness.run();
-    let data = crate::workspace::SidebarSection::Category(crate::registry::Category::Data);
+    let data = crate::backend::workspace::SidebarSection::Category(
+        crate::panels::registry::Category::Data,
+    );
     assert!(harness.state().workspace.is_collapsed(data));
     assert_eq!(sidebar_rows(&harness), 0);
 }
@@ -161,13 +163,13 @@ fn next_and_previous_tool_shortcuts_follow_the_sidebar() {
     let shortcut = Modifiers::COMMAND.plus(Modifiers::ALT);
     harness.key_press_modifiers(shortcut, Key::ArrowDown);
     harness.run();
-    let first = crate::registry::step_tool(None, 1);
+    let first = crate::panels::registry::step_tool(None, 1);
     assert_eq!(active_tool(&harness), Some(first));
     harness.key_press_modifiers(shortcut, Key::ArrowDown);
     harness.run();
     assert_eq!(
         active_tool(&harness),
-        Some(crate::registry::step_tool(Some(first), 1))
+        Some(crate::panels::registry::step_tool(Some(first), 1))
     );
     harness.key_press_modifiers(shortcut, Key::ArrowUp);
     harness.run();

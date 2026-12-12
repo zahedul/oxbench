@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind};
 
-use crate::registry::ToolId;
+use crate::panels::registry::ToolId;
 
 /// The design draws every motif on a 100-unit square.
 const GRID: f32 = 100.0;

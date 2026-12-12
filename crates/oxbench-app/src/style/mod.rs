@@ -7,6 +7,7 @@ pub mod motifs;
 pub mod page_art;
 pub mod paint;
 pub mod palette;
+pub mod theme;
 mod visuals;
 pub mod window;
 

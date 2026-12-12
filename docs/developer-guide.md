@@ -33,68 +33,75 @@ bcrypt are otherwise slow enough to stall tests.
 ## Repository layout
 
 ```
-crates/
-  oxbench-core/        Pure logic for every tool. No GUI dependency.
-    src/<tool>.rs      or src/<tool>/ for bigger tools (json, jwt, epoch)
-  oxbench-app/         The egui desktop app (binary `oxbench`).
-    src/
-      main.rs          Window setup and launch.
-      app.rs           OxbenchApp: frame loop, shortcuts, actions.
-      app/ui_tests.rs  Whole-app UI tests and screenshot rendering.
-      registry.rs      ToolId, categories, names, summaries, search keywords.
-      tool.rs          The Tool trait.
-      tools/<tool>/    One module per tool's UI (mod.rs, plus tests.rs).
-      shell/           Sidebar, header, home screen, command palette, settings menu.
-      widgets/         Reusable controls: cards, inputs, pills, key caps, copy buttons.
-      style/           Palette, fonts, icons, visuals, backdrop and page artwork.
-      desktop/         Global shortcuts and the menu bar / tray icon.
-      workspace.rs     Active tool, favorites, recents, folded sections; saved.
-      settings.rs      User settings; saved.
-      tasks.rs         JobSlot for background work.
-      save_file.rs     Writing files, owner-only when private.
-      update_check.rs  The GitHub release check.
+crates/oxbench-app/          The whole app (binary `oxbench`).
+  src/
+    main.rs                  Window setup and launch.
+    app.rs                   OxbenchApp: frame loop, shortcuts, applying actions.
+    app/ui_tests.rs          Whole-app UI tests and screenshot rendering.
+    components/              Reusable UI.
+      top_bar.rs             The page header: tool name, favorite, theme and settings buttons.
+      sidebar.rs             Navigation: search, favorites, tools by category.
+      command_palette.rs     ⌘K search over every tool.
+      settings_menu.rs       The settings popover.
+      actions.rs             AppAction: what the user did, applied by OxbenchApp.
+      card.rs, pill.rs, …    Widgets every panel is built from.
+    panels/                  The screens.
+      home.rs                The home screen.
+      <tool>/                One folder per tool: mod.rs (UI), tests.rs, and helper views.
+      registry.rs            ToolId, categories, names, summaries, search keywords.
+      tool.rs                The Tool trait.
+    backend/                 Everything that isn't drawing.
+      <tool logic>.rs        Parsing, hashing, diffing… for each tool, with unit tests.
+      settings.rs            User settings; saved.
+      workspace.rs           Active tool, favorites, recents, folded sections; saved.
+      tasks.rs               JobSlot for background work.
+      save_file.rs           Writing files, owner-only when private.
+      update_check.rs        The GitHub release check.
+      desktop/               Global shortcut and the menu bar / tray icon.
+    style/                   Palette, fonts, icons, theme, visuals, backdrop and page artwork.
 assets/
-  fonts/               Inter, JetBrains Mono, Space Grotesk, Phosphor icons.
-  icons/               App and tray icons.
+  fonts/                     Inter, JetBrains Mono, Space Grotesk, Phosphor icons.
+  icons/                     App and tray icons.
 ```
 
-`oxbench-core` must stay GUI-free so its logic is easy to test and reuse. Anything that parses,
-computes or formats belongs there; the app crate only lays it out.
+`backend/` never draws: anything that parses, computes or formats belongs there, with its tests,
+and `panels/` only lays it out. Its tool logic must not panic outside tests
+(`unwrap`, `expect` and `panic!` are denied there).
 
 ## How the app runs
 
 `OxbenchApp::ui` runs once a frame:
 
 1. It polls the update check and desktop events, and reads keyboard shortcuts.
-2. It paints the canvas, then the sidebar (`shell::sidebar`) and the central panel. The central
-   panel paints the page artwork, the header (`shell::header`), and either the home screen or
-   the active tool.
-3. UI code never changes app state directly. It pushes `ShellAction`s (open a tool, toggle a
+2. It paints the canvas, then the sidebar (`components::sidebar`) and the central panel. The
+   central panel paints the page artwork, the top bar (`components::top_bar`), and either the
+   home panel (`panels::home`) or the active tool.
+3. UI code never changes app state directly. It pushes `AppAction`s (open a tool, toggle a
    favorite, open the palette, change a setting), and `apply_action` applies them after the
    frame is drawn.
 
-Each tool is created on first open (`tools::create_tool`) and kept in a `HashMap<ToolId, Box<dyn
+Each tool is created on first open (`panels::create_tool`) and kept in a `HashMap<ToolId, Box<dyn
 Tool>>`, so its inputs survive switching tools. `Workspace` and `Settings` are saved with eframe
 storage (`app.ron`); tool inputs are not.
 
 ## Adding a tool
 
-1. **Logic** in `crates/oxbench-core/src/<tool>.rs`, exported from `lib.rs`, with unit tests
-   beside it. Return `Result<_, CoreError>` with messages a user can act on.
-2. **Registry**: add a `ToolId` variant, put it in `ToolId::ALL` (this order is the sidebar
+1. **Logic** in `backend/<tool>.rs`, declared in `backend/mod.rs`, with unit tests beside
+   it. Return `Result<_, CoreError>` with messages a user can act on.
+2. **Registry** (`panels/registry.rs`): add a `ToolId` variant, put it in `ToolId::ALL` (this order is the sidebar
    order within a category), and describe it in `ToolId::meta`: name, a short monospace
    `glyph` such as `JWT`, category, one-line summary, and search keywords.
-3. **UI** in `crates/oxbench-app/src/tools/<tool>/mod.rs`: a struct that implements `Tool`, and
-   a `create_tool` arm in `tools/mod.rs`.
+3. **UI** in `panels/<tool>/mod.rs`: a struct that implements `Tool`, and a `create_tool` arm
+   in `panels/mod.rs`.
 4. **Artwork**: a `sketch_*` function and a match arm in `style/motifs.rs`. Motifs are drawn on a
    100-unit square with the `Sketch` helpers (`line`, `closed`, `circle`, `dot`, `rect`, `arc`).
    The motif test checks that every drawing stays inside its frame.
-5. **Tests** in `tools/<tool>/tests.rs` using `egui_kittest`, and a screenshot entry in
+5. **Tests** in `panels/<tool>/tests.rs` using `egui_kittest`, and a screenshot entry in
    `app/ui_tests.rs` if the tool has a distinctive layout.
 
 The matches on `ToolId` are exhaustive, so the compiler lists every place a new tool still needs.
 
-Build tool pages from the shared widgets (`panel_card`, `input_row`, `copy_rows`, `view_tabs`,
+Build tool pages from the shared components (`panel_card`, `input_row`, `copy_rows`, `view_tabs`,
 `status`) so they match the rest of the app.
 
 ## Styling
@@ -137,7 +144,7 @@ previous result with a spinner while a new one runs.
 
 ## Saved Clips storage
 
-`tools/saved_clips/` keeps clips in `saved-clips.vault` in the eframe storage folder:
+`panels/saved_clips/` keeps clips in `saved-clips.vault` in the eframe storage folder:
 
 - `file_vault.rs` (`FileVault`): the file is `OXCLIPS1` + a 12-byte nonce + AES-256-GCM
   ciphertext of the JSON clip list. Every save uses a new nonce, writes a temporary file

@@ -3,27 +3,27 @@ use std::collections::HashMap;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, ThemePreference};
 use serde::{Deserialize, Serialize};
 
-use crate::desktop::{Desktop, DesktopEvent, DesktopStatus};
-use crate::registry::{ToolId, step_tool};
-use crate::settings::Settings;
-use crate::shell::command_palette::CommandPalette;
-use crate::shell::header::{HeaderView, show_page_header};
-use crate::shell::home::show_home;
-use crate::shell::settings_menu::{SettingsView, show_release_link};
-use crate::shell::sidebar::show_sidebar;
-use crate::shell::{FAVORITE_KEYS, ShellAction};
+use crate::backend::desktop::{Desktop, DesktopEvent, DesktopStatus};
+use crate::backend::settings::Settings;
+use crate::backend::update_check::{UpdateChecker, UpdateStatus};
+use crate::backend::workspace::Workspace;
+use crate::components::actions::{AppAction, FAVORITE_KEYS};
+use crate::components::card::show_card;
+use crate::components::command_palette::CommandPalette;
+use crate::components::settings_menu::{SettingsView, show_release_link};
+use crate::components::sidebar::show_sidebar;
+use crate::components::top_bar::{TopBarView, show_top_bar};
+use crate::panels::create_tool;
+use crate::panels::home::show_home;
+use crate::panels::registry::{ToolId, step_tool};
+use crate::panels::saved_clips::{queue_capture, read_clipboard_text};
+use crate::panels::tool::Tool;
 use crate::style::backdrop::{paint_canvas, paint_pattern};
 use crate::style::install_style;
 use crate::style::motifs::Motif;
 use crate::style::page_art::paint_page_art;
 use crate::style::palette::Palette;
 use crate::style::window::match_window_theme;
-use crate::tool::Tool;
-use crate::tools::create_tool;
-use crate::tools::saved_clips::{queue_capture, read_clipboard_text};
-use crate::update_check::{UpdateChecker, UpdateStatus};
-use crate::widgets::card::show_card;
-use crate::workspace::Workspace;
 
 /// ⌥⌘↓ and ⌥⌘↑ move through the tools in sidebar order.
 const NEXT_TOOL_SHORTCUT: KeyboardShortcut =
@@ -94,7 +94,7 @@ impl OxbenchApp {
         app
     }
 
-    fn collect_desktop_actions(&self, ctx: &egui::Context, actions: &mut Vec<ShellAction>) {
+    fn collect_desktop_actions(&self, ctx: &egui::Context, actions: &mut Vec<AppAction>) {
         let Some(desktop) = &self.desktop else {
             return;
         };
@@ -104,9 +104,9 @@ impl OxbenchApp {
                 DesktopEvent::Show => {}
                 DesktopEvent::SaveClipboard => {
                     queue_capture(ctx, read_clipboard_text());
-                    actions.push(ShellAction::OpenTool(ToolId::SavedClips));
+                    actions.push(AppAction::OpenTool(ToolId::SavedClips));
                 }
-                DesktopEvent::OpenTool(id) => actions.push(ShellAction::OpenTool(id)),
+                DesktopEvent::OpenTool(id) => actions.push(AppAction::OpenTool(id)),
                 DesktopEvent::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             }
         }
@@ -136,51 +136,51 @@ impl OxbenchApp {
             });
     }
 
-    fn collect_shortcut_actions(&self, ctx: &egui::Context, actions: &mut Vec<ShellAction>) {
+    fn collect_shortcut_actions(&self, ctx: &egui::Context, actions: &mut Vec<AppAction>) {
         if self.palette.is_open() {
             return;
         }
         ctx.input_mut(|input| {
             if input.consume_shortcut(&PALETTE_SHORTCUT) {
-                actions.push(ShellAction::OpenPalette);
+                actions.push(AppAction::OpenPalette);
             }
             if input.consume_shortcut(&NEXT_TOOL_SHORTCUT) {
-                actions.push(ShellAction::OpenTool(step_tool(
+                actions.push(AppAction::OpenTool(step_tool(
                     self.workspace.active_tool,
                     1,
                 )));
             }
             if input.consume_shortcut(&PREVIOUS_TOOL_SHORTCUT) {
-                actions.push(ShellAction::OpenTool(step_tool(
+                actions.push(AppAction::OpenTool(step_tool(
                     self.workspace.active_tool,
                     -1,
                 )));
             }
             for (key, favorite) in FAVORITE_KEYS.iter().zip(&self.workspace.favorites) {
                 if input.consume_key(Modifiers::COMMAND, *key) {
-                    actions.push(ShellAction::OpenTool(*favorite));
+                    actions.push(AppAction::OpenTool(*favorite));
                 }
             }
         });
     }
 
-    fn apply_action(&mut self, ctx: &egui::Context, action: ShellAction) {
+    fn apply_action(&mut self, ctx: &egui::Context, action: AppAction) {
         match action {
-            ShellAction::OpenTool(id) => self.workspace.open_tool(id),
-            ShellAction::ShowHome => self.workspace.show_home(),
-            ShellAction::ToggleFavorite(id) => {
+            AppAction::OpenTool(id) => self.workspace.open_tool(id),
+            AppAction::ShowHome => self.workspace.show_home(),
+            AppAction::ToggleFavorite(id) => {
                 // Full favorites are visible in the sidebar, so a refused add needs no message.
                 self.workspace.toggle_favorite(id);
             }
-            ShellAction::ToggleSection(section) => self.workspace.toggle_collapsed(section),
-            ShellAction::OpenPalette => self.palette.open(),
-            ShellAction::SetTheme(theme) => {
+            AppAction::ToggleSection(section) => self.workspace.toggle_collapsed(section),
+            AppAction::OpenPalette => self.palette.open(),
+            AppAction::SetTheme(theme) => {
                 self.theme = theme;
                 ctx.set_theme(theme);
                 match_window_theme(ctx, theme);
             }
-            ShellAction::ChangeSettings(settings) => self.change_settings(settings),
-            ShellAction::CheckForUpdates => self.updates.start(ctx),
+            AppAction::ChangeSettings(settings) => self.change_settings(settings),
+            AppAction::CheckForUpdates => self.updates.start(ctx),
         }
     }
 
@@ -194,18 +194,18 @@ impl OxbenchApp {
         })
     }
 
-    fn show_content(&mut self, ui: &mut egui::Ui, actions: &mut Vec<ShellAction>) {
+    fn show_content(&mut self, ui: &mut egui::Ui, actions: &mut Vec<AppAction>) {
         let settings_view = SettingsView {
             settings: self.settings,
             desktop: &self.desktop_status,
             updates: &self.updates,
         };
-        let header = HeaderView {
+        let header = TopBarView {
             workspace: &self.workspace,
             theme: self.theme,
             settings: &settings_view,
         };
-        show_page_header(ui, &header, actions);
+        show_top_bar(ui, &header, actions);
         ui.add_space(CONTENT_GAP);
         let Some(id) = self.workspace.active_tool else {
             show_home(ui, &self.workspace, actions);
