@@ -1,5 +1,5 @@
-//! The start screen: the logo and what Oxbench is, a search field, favorites, then every tool
-//! as a grid of cards or a list.
+//! The start screen: the logo and what Oxbench is, then favorites and recently used tools.
+//! Every tool is already in the sidebar, so the home screen doesn't list them again.
 
 use eframe::egui::{self, Align2, Rect, Role, Sense, Shadow, Stroke, WidgetInfo};
 
@@ -8,6 +8,8 @@ use crate::APP_NAME;
 use crate::registry::{ToolId, ToolMeta};
 use crate::style::fonts::{Weight, grotesk_family, icon_font, mono_font, text_family, text_font};
 use crate::style::icons;
+use crate::style::motifs::Motif;
+use crate::style::page_art::{CARD_ART_WIDTH, paint_card_art};
 use crate::style::paint::paint_dashed_rect;
 use crate::style::palette::Palette;
 use crate::update_check::CURRENT_VERSION;
@@ -15,9 +17,8 @@ use crate::widgets::card::CARD_RADIUS;
 use crate::widgets::glyph_tile::{TileSize, TileTone, paint_glyph_tile};
 use crate::widgets::logo::show_logo;
 use crate::widgets::pill::{Badge, show_badge};
-use crate::widgets::search_button::{SearchButtonSize, show_search_button};
 use crate::widgets::section_title::{paint_marker, show_page_section_title};
-use crate::workspace::{HomeLayout, Workspace};
+use crate::workspace::Workspace;
 
 const HERO_LOGO_SIZE: f32 = 104.0;
 const SECTION_GAP: f32 = 20.0;
@@ -28,58 +29,42 @@ const CARD_GAP: f32 = 12.0;
 const CARD_PADDING_LEFT: f32 = 14.0;
 const CARD_PADDING_RIGHT: f32 = 16.0;
 const CARD_TEXT_GAP: f32 = 14.0;
-const LIST_ROW_HEIGHT: f32 = 56.0;
-const LIST_GAP: f32 = 8.0;
-const TRAILING_WIDTH: f32 = 22.0;
 
-pub fn show_home(
-    ui: &mut egui::Ui,
-    workspace: &Workspace,
-    palette_shortcut: &str,
-    actions: &mut Vec<ShellAction>,
-) {
+pub fn show_home(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<ShellAction>) {
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            ui.add_space(8.0);
             show_hero(ui);
-            ui.add_space(SECTION_GAP);
-            let placeholder = "Search tools by name or keyword\u{2026}";
-            if show_search_button(ui, SearchButtonSize::Large, placeholder, palette_shortcut)
-                .clicked()
-            {
-                actions.push(ShellAction::OpenPalette);
-            }
             let favorites: Vec<ToolMeta> = workspace.favorites.iter().map(|id| id.meta()).collect();
-            if !favorites.is_empty() {
+            ui.add_space(SECTION_GAP);
+            show_section_heading(ui, "Favorites");
+            ui.add_space(12.0);
+            ui.push_id("favorites", |ui| {
+                show_tool_grid(ui, &favorites, favorites.is_empty(), actions);
+            });
+            let recent = recent_tools(workspace);
+            if !recent.is_empty() {
                 ui.add_space(SECTION_GAP);
-                show_section_heading(ui, "Favorites", None, workspace.home_layout, actions);
+                show_section_heading(ui, "Recently used");
                 ui.add_space(12.0);
-                // Each section gets its own id scope: a favorite also appears under all tools.
-                ui.push_id("favorites", |ui| {
-                    show_tools(ui, &favorites, workspace.home_layout, false, actions);
+                ui.push_id("recent", |ui| {
+                    show_tool_grid(ui, &recent, false, actions);
                 });
             }
-            ui.add_space(SECTION_GAP);
-            let tools: Vec<ToolMeta> = ToolId::ALL.iter().map(|id| id.meta()).collect();
-            let title = if Palette::of(ui).is_dark {
-                "All modules"
-            } else {
-                "All Tools"
-            };
-            show_section_heading(ui, title, Some(tools.len()), workspace.home_layout, actions);
-            ui.add_space(12.0);
-            ui.push_id("all_tools", |ui| {
-                show_tools(
-                    ui,
-                    &tools,
-                    workspace.home_layout,
-                    favorites.is_empty(),
-                    actions,
-                );
-            });
             ui.add_space(16.0);
         });
+}
+
+/// Recently opened tools, newest first, leaving out favorites so nothing shows twice.
+fn recent_tools(workspace: &Workspace) -> Vec<ToolMeta> {
+    workspace
+        .recent
+        .iter()
+        .filter(|id| !workspace.is_favorite(**id))
+        .map(|id| id.meta())
+        .collect()
 }
 
 fn show_hero(ui: &mut egui::Ui) {
@@ -177,14 +162,8 @@ fn show_badges(ui: &mut egui::Ui, palette: &Palette, tool_count: usize) {
     });
 }
 
-/// The title of a group of tools, with the grid and list switch on the right.
-fn show_section_heading(
-    ui: &mut egui::Ui,
-    title: &str,
-    count: Option<usize>,
-    layout: HomeLayout,
-    actions: &mut Vec<ShellAction>,
-) {
+/// The title over a group of tools.
+fn show_section_heading(ui: &mut egui::Ui, title: &str) {
     let palette = Palette::of(ui);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), Sense::hover());
     let mut row = ui.new_child(
@@ -193,21 +172,13 @@ fn show_section_heading(
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     if palette.is_dark {
-        show_dark_heading(&mut row, &palette, title, count);
+        show_dark_heading(&mut row, &palette, title);
     } else {
         show_page_section_title(&mut row, title);
     }
-    if count.is_none() {
-        return;
-    }
-    row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if let Some(chosen) = show_layout_switch(ui, layout) {
-            actions.push(ShellAction::SetHomeLayout(chosen));
-        }
-    });
 }
 
-fn show_dark_heading(ui: &mut egui::Ui, palette: &Palette, title: &str, count: Option<usize>) {
+fn show_dark_heading(ui: &mut egui::Ui, palette: &Palette, title: &str) {
     ui.spacing_mut().item_spacing.x = 10.0;
     paint_marker(ui, palette);
     let mut job = egui::text::LayoutJob::default();
@@ -218,81 +189,10 @@ fn show_dark_heading(ui: &mut egui::Ui, palette: &Palette, title: &str, count: O
         ..Default::default()
     };
     job.append(&title.to_uppercase(), 0.0, format(palette.text));
-    if let Some(count) = count {
-        job.append(&count.to_string(), 10.0, format(palette.text_faint));
-    }
     ui.label(job);
 }
 
-/// Returns the layout picked, if one was clicked.
-fn show_layout_switch(ui: &mut egui::Ui, current: HomeLayout) -> Option<HomeLayout> {
-    let palette = Palette::of(ui);
-    let options = [
-        (HomeLayout::List, icons::LIST, "List view"),
-        (HomeLayout::Grid, icons::SQUARES_FOUR, "Grid view"),
-    ];
-    let button_size = egui::vec2(34.0, 26.0);
-    let track_size = egui::vec2(button_size.x * 2.0 + 2.0 + 6.0, button_size.y + 6.0);
-    let (track, _) = ui.allocate_exact_size(track_size, Sense::hover());
-    let (fill, border) = if palette.is_dark {
-        (palette.button, palette.border)
-    } else {
-        (egui::Color32::from_white_alpha(179), palette.card_border)
-    };
-    ui.painter().rect(
-        track,
-        10,
-        fill,
-        Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
-    let mut chosen = None;
-    // Drawn left to right: grid first, then list, as in the design.
-    let mut left = track.left() + 3.0;
-    for (layout, icon, label) in options.iter().rev() {
-        let rect = Rect::from_min_size(egui::pos2(left, track.top() + 3.0), button_size);
-        left += button_size.x + 2.0;
-        let is_selected = current == *layout;
-        let response = ui.interact(rect, ui.scope_id().with(*label), Sense::click());
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_selected, *label));
-        let painter = ui.painter();
-        if is_selected {
-            painter.rect_filled(rect, 7, palette.accent_soft);
-        } else if response.hovered() {
-            painter.rect_filled(rect, 7, palette.hover_tint);
-        }
-        let color = if is_selected {
-            palette.accent_text
-        } else {
-            palette.text_weak
-        };
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            *icon,
-            icon_font(15.0),
-            color,
-        );
-        if response.on_hover_text(*label).clicked() {
-            chosen = Some(*layout);
-        }
-    }
-    chosen
-}
-
-fn show_tools(
-    ui: &mut egui::Ui,
-    tools: &[ToolMeta],
-    layout: HomeLayout,
-    has_pin_hint: bool,
-    actions: &mut Vec<ShellAction>,
-) {
-    match layout {
-        HomeLayout::Grid => show_tool_grid(ui, tools, has_pin_hint, actions),
-        HomeLayout::List => show_tool_list(ui, tools, actions),
-    }
-}
-
+/// Cards in up to three columns, then the favorites hint in the next slot when `has_pin_hint`.
 fn show_tool_grid(
     ui: &mut egui::Ui,
     tools: &[ToolMeta],
@@ -322,7 +222,7 @@ fn show_tool_grid(
                 egui::vec2(card_width, CARD_HEIGHT),
             );
             if let Some(tool) = tools.get(slot) {
-                if show_tool_card(ui, rect, *tool, slot + 1).clicked() {
+                if show_tool_card(ui, rect, *tool).clicked() {
                     actions.push(ShellAction::OpenTool(tool.id));
                 }
             } else if slot < slot_count {
@@ -334,26 +234,20 @@ fn show_tool_grid(
     }
 }
 
-fn show_tool_list(ui: &mut egui::Ui, tools: &[ToolMeta], actions: &mut Vec<ShellAction>) {
-    for (index, tool) in tools.iter().enumerate() {
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), LIST_ROW_HEIGHT),
-            Sense::hover(),
-        );
-        if show_tool_row(ui, rect, *tool, index + 1).clicked() {
-            actions.push(ShellAction::OpenTool(tool.id));
-        }
-        ui.add_space(LIST_GAP);
-    }
-}
-
-fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta, number: usize) -> egui::Response {
+fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta) -> egui::Response {
     let response = interact_with_tool(ui, rect, tool);
     if !ui.is_rect_visible(rect) {
         return response;
     }
     let palette = Palette::of(ui);
     paint_tool_surface(ui.painter(), rect, &palette, response.hovered());
+    paint_card_art(
+        ui.painter(),
+        rect,
+        &palette,
+        Motif::Tool(tool.id),
+        response.hovered(),
+    );
     let tile_side = TileSize::Large.side();
     let tile = Rect::from_min_size(
         egui::pos2(
@@ -371,7 +265,7 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta, number: usize) 
         &palette,
     );
     let text_left = tile.right() + CARD_TEXT_GAP;
-    let text_width = rect.right() - CARD_PADDING_RIGHT - TRAILING_WIDTH - text_left;
+    let text_width = rect.right() - CARD_PADDING_RIGHT - CARD_ART_WIDTH - text_left;
     paint_tool_text(
         ui,
         egui::pos2(text_left, rect.center().y),
@@ -380,44 +274,6 @@ fn show_tool_card(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta, number: usize) 
         2,
         &palette,
     );
-    paint_trailing(ui.painter(), rect, number, &palette);
-    response
-}
-
-fn show_tool_row(ui: &mut egui::Ui, rect: Rect, tool: ToolMeta, number: usize) -> egui::Response {
-    let response = interact_with_tool(ui, rect, tool);
-    if !ui.is_rect_visible(rect) {
-        return response;
-    }
-    let palette = Palette::of(ui);
-    paint_tool_surface(ui.painter(), rect, &palette, response.hovered());
-    let tile_side = TileSize::Medium.side();
-    let tile = Rect::from_min_size(
-        egui::pos2(
-            rect.left() + CARD_PADDING_LEFT,
-            rect.center().y - tile_side / 2.0,
-        ),
-        egui::vec2(tile_side, tile_side),
-    );
-    paint_glyph_tile(
-        ui.painter(),
-        tile,
-        tool.glyph,
-        TileSize::Medium,
-        TileTone::Tinted,
-        &palette,
-    );
-    let text_left = tile.right() + CARD_TEXT_GAP;
-    let text_width = rect.right() - CARD_PADDING_RIGHT - TRAILING_WIDTH - text_left;
-    paint_tool_text(
-        ui,
-        egui::pos2(text_left, rect.center().y),
-        text_width,
-        tool,
-        1,
-        &palette,
-    );
-    paint_trailing(ui.painter(), rect, number, &palette);
     response
 }
 
@@ -523,27 +379,6 @@ fn paint_tool_text(
     );
 }
 
-/// Light: a chevron. Dark: the tool's number, as on a module rack.
-fn paint_trailing(painter: &egui::Painter, rect: Rect, number: usize, palette: &Palette) {
-    if palette.is_dark {
-        painter.text(
-            egui::pos2(rect.right() - CARD_PADDING_RIGHT, rect.top() + 14.0),
-            Align2::RIGHT_TOP,
-            format!("{number:02}"),
-            mono_font(11.0, Weight::Medium),
-            palette.text_faint,
-        );
-        return;
-    }
-    painter.text(
-        egui::pos2(rect.right() - CARD_PADDING_RIGHT, rect.center().y),
-        Align2::RIGHT_CENTER,
-        icons::CARET_RIGHT,
-        icon_font(16.0),
-        palette.text_weak,
-    );
-}
-
 /// A dashed slot that explains favorites, shown until the first one is pinned.
 fn paint_pin_hint(ui: &egui::Ui, rect: Rect) {
     let palette = Palette::of(ui);
@@ -569,4 +404,23 @@ fn paint_pin_hint(ui: &egui::Ui, rect: Rect) {
         text_font(13.5, Weight::Semibold),
         palette.accent_text,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_tools_leave_out_favorites() {
+        let mut workspace = Workspace::default();
+        workspace.open_tool(ToolId::JsonViewer);
+        workspace.open_tool(ToolId::Bcrypt);
+        workspace.open_tool(ToolId::SavedClips);
+        workspace.toggle_favorite(ToolId::Bcrypt);
+        let ids: Vec<ToolId> = recent_tools(&workspace)
+            .iter()
+            .map(|tool| tool.id)
+            .collect();
+        assert_eq!(ids, [ToolId::SavedClips, ToolId::JsonViewer]);
+    }
 }

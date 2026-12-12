@@ -71,8 +71,8 @@ fn makes_passphrases() {
     harness.get_by_label("Passphrase").click();
     harness.run();
     assert_eq!(harness.state().mode, Mode::Passphrase);
-    let phrase = generated(&harness);
-    assert_eq!(phrase.split('-').count(), 5);
+    // At least five: a few words in the list, such as "yo-yo", contain the separator.
+    assert!(generated(&harness).split('-').count() >= 5);
     harness.get_by_label("≈ 65 bits of entropy");
     " ".clone_into(&mut harness.state_mut().passphrase.separator);
     harness.run();

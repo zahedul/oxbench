@@ -67,29 +67,58 @@ pub fn show_switch(ui: &mut egui::Ui, is_on: &mut bool, label: &str) -> bool {
     let is_checked = *is_on;
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_checked, label));
     if ui.is_rect_visible(rect) {
-        let track = egui::Rect::from_min_size(
-            egui::pos2(rect.left(), rect.center().y - SWITCH_SIZE.y / 2.0),
-            SWITCH_SIZE,
-        );
-        let progress = ui.ctx().animate_bool(response.id, is_checked);
-        let track_color = if is_checked {
-            palette.accent
-        } else {
-            palette.border_strong
-        };
-        let painter = ui.painter();
-        painter.rect_filled(track, SWITCH_SIZE.y / 2.0, track_color);
-        let radius = SWITCH_SIZE.y / 2.0 - SWITCH_KNOB_INSET;
-        let travel = SWITCH_SIZE.x - SWITCH_SIZE.y;
-        let knob = egui::pos2(
-            track.left() + SWITCH_SIZE.y / 2.0 + travel * progress,
-            track.center().y,
-        );
-        painter.circle_filled(knob, radius, egui::Color32::WHITE);
+        let track = paint_switch_track(ui, rect, response.id, is_checked);
         let text_pos = egui::pos2(track.right() + gap, rect.center().y - galley.size().y / 2.0);
-        painter.galley(text_pos, galley, palette.text);
+        ui.painter().galley(text_pos, galley, palette.text);
     }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+}
+
+/// A switch with no visible label, for rows that title it themselves. Returns true when flipped.
+pub fn show_bare_switch(ui: &mut egui::Ui, is_on: &mut bool, accessible_label: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(SWITCH_SIZE, Sense::click());
+    if response.clicked() {
+        *is_on = !*is_on;
+    }
+    let is_checked = *is_on;
+    response
+        .widget_info(|| WidgetInfo::selected(Role::CheckBox, true, is_checked, accessible_label));
+    if ui.is_rect_visible(rect) {
+        paint_switch_track(ui, rect, response.id, is_checked);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Paints the track and knob at the left of `rect`, sliding between states. Returns the track.
+fn paint_switch_track(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    id: egui::Id,
+    is_checked: bool,
+) -> egui::Rect {
+    let palette = Palette::of(ui);
+    let track = egui::Rect::from_min_size(
+        egui::pos2(rect.left(), rect.center().y - SWITCH_SIZE.y / 2.0),
+        SWITCH_SIZE,
+    );
+    let progress = ui.ctx().animate_bool(id, is_checked);
+    let track_color = if is_checked {
+        palette.accent
+    } else {
+        palette.border_strong
+    };
+    let painter = ui.painter();
+    painter.rect_filled(track, SWITCH_SIZE.y / 2.0, track_color);
+    let radius = SWITCH_SIZE.y / 2.0 - SWITCH_KNOB_INSET;
+    let travel = SWITCH_SIZE.x - SWITCH_SIZE.y;
+    let knob = egui::pos2(
+        track.left() + SWITCH_SIZE.y / 2.0 + travel * progress,
+        track.center().y,
+    );
+    painter.circle_filled(knob, radius, egui::Color32::WHITE);
+    track
 }

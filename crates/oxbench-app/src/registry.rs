@@ -5,8 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::style::icons;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ToolId {
     JsonViewer,
@@ -38,7 +36,6 @@ pub enum Category {
 pub struct ToolMeta {
     pub id: ToolId,
     pub name: &'static str,
-    pub icon: &'static str,
     /// A short monospace mark, such as `{ }` or `JWT`, shown on the tool's tile.
     pub glyph: &'static str,
     pub category: Category,
@@ -232,7 +229,6 @@ impl ToolId {
         ToolMeta {
             id: self,
             name,
-            icon: self.icon(),
             glyph: self.glyph(),
             category,
             summary,
@@ -258,25 +254,6 @@ impl ToolId {
             ToolId::LoremIpsum => "\u{b6}",
             ToolId::TextCompare => "\u{b1}",
             ToolId::CidrCalculator => "/24",
-        }
-    }
-
-    const fn icon(self) -> &'static str {
-        match self {
-            ToolId::JsonViewer => icons::BRACKETS_CURLY,
-            ToolId::EpochConverter => icons::CLOCK,
-            ToolId::JwtDecoder => icons::SEAL_CHECK,
-            ToolId::HashGenerator => icons::HASH,
-            ToolId::IdGenerator => icons::FINGERPRINT,
-            ToolId::RandomString => icons::DICE_FIVE,
-            ToolId::PasswordGenerator => icons::PASSWORD,
-            ToolId::Bcrypt => icons::LOCK_KEY,
-            ToolId::TextCompare => icons::GIT_DIFF,
-            ToolId::CidrCalculator => icons::NETWORK,
-            ToolId::QrGenerator => icons::QR_CODE,
-            ToolId::LoremIpsum => icons::PARAGRAPH,
-            ToolId::KeyPair => icons::KEY,
-            ToolId::SavedClips => icons::CLIPBOARD_TEXT,
         }
     }
 }

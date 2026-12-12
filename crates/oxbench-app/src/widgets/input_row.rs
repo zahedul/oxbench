@@ -17,7 +17,13 @@ pub fn show_input_row<R>(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
             let trailing = add_trailing(ui);
-            let response = ui.add(input.desired_width(ui.available_width()));
+            // As tall as the buttons beside it, with the text centred rather than at the top.
+            let response = ui.add(
+                input
+                    .desired_width(ui.available_width())
+                    .min_size(egui::vec2(0.0, row_size.y))
+                    .align(egui::Align2::LEFT_CENTER),
+            );
             (response, trailing)
         },
     )

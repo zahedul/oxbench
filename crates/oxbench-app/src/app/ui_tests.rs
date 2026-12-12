@@ -190,7 +190,10 @@ fn settings_menu_changes_a_preference() {
     harness.get_by_label("Settings").click();
     harness.run();
     harness
-        .get_by_label("Check for updates when Oxbench starts")
+        .get_by_role_and_label(
+            egui::accesskit::Role::CheckBox,
+            "Check for updates at launch",
+        )
         .click();
     harness.run();
     assert!(!harness.state().settings.should_check_for_updates);
@@ -257,6 +260,11 @@ fn render_screenshots() {
 
         harness.key_press_modifiers(Modifiers::COMMAND, Key::K);
         harness.run();
+        save_render(
+            &mut harness,
+            &output_dir,
+            &format!("palette-all-{theme_name}"),
+        );
         harness.event(Event::Text("ke".to_owned()));
         harness.run();
         save_render(&mut harness, &output_dir, &format!("palette-{theme_name}"));

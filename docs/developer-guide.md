@@ -1,0 +1,188 @@
+# Oxbench developer guide
+
+How Oxbench is put together, how to work on it, and the conventions the code follows. For using
+the app, see the [user guide](user-guide.md).
+
+- [Setup](#setup)
+- [Repository layout](#repository-layout)
+- [How the app runs](#how-the-app-runs)
+- [Adding a tool](#adding-a-tool)
+- [Styling](#styling)
+- [Background work](#background-work)
+- [Saved Clips storage](#saved-clips-storage)
+- [Testing](#testing)
+- [Code conventions](#code-conventions)
+- [CI and releases](#ci-and-releases)
+
+## Setup
+
+You need a stable Rust toolchain (edition 2024). On Linux, also install the GTK, X11 and
+Secret Service development packages that `tray-icon`, `global-hotkey` and `keyring` need. The CI
+workflow in `.github/workflows/` lists the exact `apt` packages.
+
+```sh
+cargo run -p oxbench-app                     # run the app
+cargo test --all                             # all tests
+cargo clippy --all-targets -- -D warnings    # lint; warnings fail CI
+cargo fmt --all                              # format
+```
+
+Dependencies are built with `opt-level = 3` even in debug builds, because RSA key generation and
+bcrypt are otherwise slow enough to stall tests.
+
+## Repository layout
+
+```
+crates/
+  oxbench-core/        Pure logic for every tool. No GUI dependency.
+    src/<tool>.rs      or src/<tool>/ for bigger tools (json, jwt, epoch)
+  oxbench-app/         The egui desktop app (binary `oxbench`).
+    src/
+      main.rs          Window setup and launch.
+      app.rs           OxbenchApp: frame loop, shortcuts, actions.
+      app/ui_tests.rs  Whole-app UI tests and screenshot rendering.
+      registry.rs      ToolId, categories, names, summaries, search keywords.
+      tool.rs          The Tool trait.
+      tools/<tool>/    One module per tool's UI (mod.rs, plus tests.rs).
+      shell/           Sidebar, header, home screen, command palette, settings menu.
+      widgets/         Reusable controls: cards, inputs, pills, key caps, copy buttons.
+      style/           Palette, fonts, icons, visuals, backdrop and page artwork.
+      desktop/         Global shortcuts and the menu bar / tray icon.
+      workspace.rs     Active tool, favorites, recents, folded sections; saved.
+      settings.rs      User settings; saved.
+      tasks.rs         JobSlot for background work.
+      save_file.rs     Writing files, owner-only when private.
+      update_check.rs  The GitHub release check.
+assets/
+  fonts/               Inter, JetBrains Mono, Space Grotesk, Phosphor icons.
+  icons/               App and tray icons.
+```
+
+`oxbench-core` must stay GUI-free so its logic is easy to test and reuse. Anything that parses,
+computes or formats belongs there; the app crate only lays it out.
+
+## How the app runs
+
+`OxbenchApp::ui` runs once a frame:
+
+1. It polls the update check and desktop events, and reads keyboard shortcuts.
+2. It paints the canvas, then the sidebar (`shell::sidebar`) and the central panel. The central
+   panel paints the page artwork, the header (`shell::header`), and either the home screen or
+   the active tool.
+3. UI code never changes app state directly. It pushes `ShellAction`s (open a tool, toggle a
+   favorite, open the palette, change a setting), and `apply_action` applies them after the
+   frame is drawn.
+
+Each tool is created on first open (`tools::create_tool`) and kept in a `HashMap<ToolId, Box<dyn
+Tool>>`, so its inputs survive switching tools. `Workspace` and `Settings` are saved with eframe
+storage (`app.ron`); tool inputs are not.
+
+## Adding a tool
+
+1. **Logic** in `crates/oxbench-core/src/<tool>.rs`, exported from `lib.rs`, with unit tests
+   beside it. Return `Result<_, CoreError>` with messages a user can act on.
+2. **Registry**: add a `ToolId` variant, put it in `ToolId::ALL` (this order is the sidebar
+   order within a category), and describe it in `ToolId::meta`: name, a short monospace
+   `glyph` such as `JWT`, category, one-line summary, and search keywords.
+3. **UI** in `crates/oxbench-app/src/tools/<tool>/mod.rs`: a struct that implements `Tool`, and
+   a `create_tool` arm in `tools/mod.rs`.
+4. **Artwork**: a `sketch_*` function and a match arm in `style/motifs.rs`. Motifs are drawn on a
+   100-unit square with the `Sketch` helpers (`line`, `closed`, `circle`, `dot`, `rect`, `arc`).
+   The motif test checks that every drawing stays inside its frame.
+5. **Tests** in `tools/<tool>/tests.rs` using `egui_kittest`, and a screenshot entry in
+   `app/ui_tests.rs` if the tool has a distinctive layout.
+
+The matches on `ToolId` are exhaustive, so the compiler lists every place a new tool still needs.
+
+Build tool pages from the shared widgets (`panel_card`, `input_row`, `copy_rows`, `view_tabs`,
+`status`) so they match the rest of the app.
+
+## Styling
+
+- **Colours** come from `style::palette::Palette`. Read them with `Palette::of(ui)`, never
+  hard-code a colour in a widget. Light is warm paper with a green accent; dark is near-black
+  with an orange accent.
+- **Fonts** are in `style::fonts`: `text_font`/`text_family` (Inter), `mono_font` (JetBrains
+  Mono), `grotesk_family` (Space Grotesk, dark-theme headings) and `icon_font` (Phosphor).
+  Icon code points are in `style::icons`; add only the ones you use, since unused constants fail
+  the lint.
+- **Glyphs**: the bundled fonts don't cover every Unicode symbol, and a missing glyph panics in
+  tests. ↑ ↓ ⌘ ⇧ are safe; ↵ and ⏎ are not, so write "enter".
+- **Shapes egui lacks**, such as radial glows, gradient rectangles, dashed outlines and
+  round-capped lines, are in `style::paint`.
+- **Page artwork**: `style::page_art` paints the tool's motif large in the bottom-right corner
+  and two waves along the bottom; `paint_card_art` draws the motif small on Home cards.
+
+## Background work
+
+Anything that can take more than a frame, such as bcrypt, hashing a file, RSA key generation or a
+large diff, runs on a thread through `tasks::JobSlot<T>`:
+
+```rust
+// When the input changes: spawn the work; the window repaints when it finishes.
+self.job.start(ui.ctx(), move || expensive(input));
+
+// Every frame: pick up a finished result, then draw from the slot.
+self.job.poll();
+match &self.job {
+    JobSlot::Idle => {}
+    JobSlot::Running(_) => { /* spinner */ }
+    JobSlot::Finished(result) => { /* show it */ }
+    JobSlot::Lost => { /* the worker stopped; show an error */ }
+}
+```
+
+Starting a new job replaces the old one, and the old result is dropped when it arrives. Show the
+previous result with a spinner while a new one runs.
+
+## Saved Clips storage
+
+`tools/saved_clips/` keeps clips in `saved-clips.vault` in the eframe storage folder:
+
+- `file_vault.rs` (`FileVault`): the file is `OXCLIPS1` + a 12-byte nonce + AES-256-GCM
+  ciphertext of the JSON clip list. Every save uses a new nonce, writes a temporary file
+  owner-only (0600), then renames it over the old file.
+- `keychain.rs` (`KeyringKey`): the 32-byte key, kept in the system keychain (service "Oxbench
+  Saved Clips", account "encryption-key") and created on first use. This is the only keychain
+  item, so macOS asks at most once per build.
+- `vault.rs`: the `ClipVault` trait and a worker thread, so keychain prompts never block the UI.
+  Tests use `MemoryVault`.
+
+If the file can't be decrypted (wrong key, damaged file), loading reports it and saving is
+refused, so a bad key can never overwrite good data. Never log clip contents.
+
+## Testing
+
+- **Core**: ordinary unit tests next to the code.
+- **UI**: `egui_kittest` harnesses. Find nodes by accessible label (`get_by_label`), or by role
+  and label (`get_by_role_and_label`) when two nodes share a label. Long-running work is awaited
+  with `tasks::step_until`.
+- **Screenshots**: render every page in both themes for a visual check:
+
+  ```sh
+  OXBENCH_SCREENSHOT_DIR=/tmp/shots cargo test -p oxbench-app render_screenshots -- --ignored
+  ```
+
+  Each page is rendered at 1280×820. The test is `#[ignore]`d, so normal test runs skip it.
+
+## Code conventions
+
+- `unsafe_code` is forbidden. Clippy `pedantic` is on, and warnings fail CI. Use
+  `#[allow(..., reason = "...")]` only with a reason.
+- Names explain themselves: functions start with a verb (`show_`, `paint_`, `find_`), and
+  booleans with `is_`, `has_`, `can_` or `should_`.
+- Comments explain *why*: a constraint, a workaround or a surprise. Don't narrate what the code
+  does.
+- Prefer early returns to nested `if`/`else`. Keep functions short and focused on one job.
+- Errors are shown to the user in plain language. Never swallow them silently.
+- Private data (keys, passwords, clips) is written owner-only through `save_file`, and is never
+  logged or sent anywhere.
+
+## CI and releases
+
+- **CI** (`.github/workflows/ci.yml`) runs fmt, clippy and tests on macOS, Windows and Ubuntu for
+  pull requests and pushes to `master`.
+- **Releases**: bump `version` in the root `Cargo.toml`, then push a tag such as `v0.2.0`. The
+  `Release` workflow builds installers on all three platforms (`cargo packager`) and attaches
+  them to a draft GitHub release to check and publish. See the README for macOS signing and
+  notarisation.

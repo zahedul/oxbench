@@ -14,6 +14,8 @@ use crate::shell::sidebar::show_sidebar;
 use crate::shell::{FAVORITE_KEYS, ShellAction};
 use crate::style::backdrop::{paint_canvas, paint_pattern};
 use crate::style::install_style;
+use crate::style::motifs::Motif;
+use crate::style::page_art::paint_page_art;
 use crate::style::palette::Palette;
 use crate::style::window::match_window_theme;
 use crate::tool::Tool;
@@ -177,18 +179,22 @@ impl OxbenchApp {
                 ctx.set_theme(theme);
                 match_window_theme(ctx, theme);
             }
-            ShellAction::SetHomeLayout(layout) => self.workspace.home_layout = layout,
             ShellAction::ChangeSettings(settings) => self.change_settings(settings),
             ShellAction::CheckForUpdates => self.updates.start(ctx),
         }
     }
 
-    fn show_content(
-        &mut self,
-        ui: &mut egui::Ui,
-        palette_shortcut: &str,
-        actions: &mut Vec<ShellAction>,
-    ) {
+    /// 0 for home, then each tool's place in the registry, so every page gets its own artwork.
+    fn page_number(&self) -> usize {
+        self.workspace.active_tool.map_or(0, |active| {
+            ToolId::ALL
+                .iter()
+                .position(|id| *id == active)
+                .map_or(0, |index| index + 1)
+        })
+    }
+
+    fn show_content(&mut self, ui: &mut egui::Ui, actions: &mut Vec<ShellAction>) {
         let settings_view = SettingsView {
             settings: self.settings,
             desktop: &self.desktop_status,
@@ -202,7 +208,7 @@ impl OxbenchApp {
         show_page_header(ui, &header, actions);
         ui.add_space(CONTENT_GAP);
         let Some(id) = self.workspace.active_tool else {
-            show_home(ui, &self.workspace, palette_shortcut, actions);
+            show_home(ui, &self.workspace, actions);
             return;
         };
         let tool = self.tools.entry(id).or_insert_with(|| create_tool(id));
@@ -245,6 +251,13 @@ impl eframe::App for OxbenchApp {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 paint_pattern(ui.painter(), ui.max_rect(), &palette);
+                paint_page_art(
+                    ui.painter(),
+                    ui.max_rect(),
+                    &palette,
+                    self.workspace.active_tool.map_or(Motif::Home, Motif::Tool),
+                    self.page_number(),
+                );
                 egui::Frame::default()
                     .inner_margin(egui::Margin {
                         left: 32,
@@ -254,7 +267,7 @@ impl eframe::App for OxbenchApp {
                     })
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        self.show_content(ui, &palette_shortcut, &mut actions);
+                        self.show_content(ui, &mut actions);
                     });
             });
         self.palette.show(&ctx, &mut actions);

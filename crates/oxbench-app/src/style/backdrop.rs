@@ -32,7 +32,6 @@ pub fn paint_canvas(painter: &egui::Painter, window: Rect, palette: &Palette) {
             egui::vec2(720.0, 520.0) * 0.62,
             palette.glow_secondary,
         );
-        paint_orbits(painter, window, palette);
     } else {
         paint_glow(
             painter,
@@ -88,19 +87,4 @@ fn paint_grid(painter: &egui::Painter, area: Rect, palette: &Palette) {
         painter.hline(area.x_range(), y, stroke);
         y += GRID_SPACING;
     }
-}
-
-/// Concentric rings that peek in from the top-right corner.
-fn paint_orbits(painter: &egui::Painter, window: Rect, palette: &Palette) {
-    let center = Pos2::new(window.right() - 60.0, window.top() + 10.0);
-    let ring = |opacity: f32| Stroke::new(1.0, palette.accent.gamma_multiply(opacity));
-    painter.circle_stroke(center, 300.0, ring(0.16));
-    painter.circle_stroke(center, 160.0, ring(0.14));
-    let dotted: Vec<Pos2> = (0..=180_u16)
-        .map(|step| {
-            let angle = std::f32::consts::TAU * f32::from(step) / 180.0;
-            center + egui::vec2(angle.cos(), angle.sin()) * 230.0
-        })
-        .collect();
-    painter.extend(egui::Shape::dashed_line(&dotted, ring(0.2), 2.0, 8.0));
 }

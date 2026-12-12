@@ -10,7 +10,7 @@ use crate::update_check::CURRENT_VERSION;
 use crate::widgets::logo::show_logo;
 use crate::widgets::nav_row::{NavItem, show_collapsible_section, show_group_label, show_nav_row};
 use crate::widgets::pill::paint_dot;
-use crate::widgets::search_button::{SearchButtonSize, show_search_button};
+use crate::widgets::search_button::show_search_button;
 use crate::workspace::{SidebarSection, Workspace};
 
 const HOME_GLYPH: &str = "\u{2302}";
@@ -33,14 +33,7 @@ pub fn show_sidebar(
     } else {
         "Search tools"
     };
-    if show_search_button(
-        ui,
-        SearchButtonSize::Compact,
-        search_placeholder,
-        palette_shortcut,
-    )
-    .clicked()
-    {
+    if show_search_button(ui, search_placeholder, palette_shortcut).clicked() {
         actions.push(ShellAction::OpenPalette);
     }
     ui.add_space(4.0);
@@ -124,20 +117,10 @@ fn show_privacy_footer(ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 8.0;
         let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
         paint_dot(ui.painter(), dot.center(), palette.success, palette.is_dark);
-        let text = if palette.is_dark {
-            egui::RichText::new("OFFLINE \u{b7} 0 B SENT")
-                .font(mono_font(10.5, Weight::Medium))
-                .extra_letter_spacing(10.5 * 0.08)
-                .color(palette.success_text)
-        } else {
-            egui::RichText::new(PRIVACY_NOTE)
-                .size(12.5)
-                .color(palette.text_weak)
-        };
-        let response = ui.add(egui::Label::new(text).wrap());
-        // Named the same in both themes, whatever the dark theme's shorter wording.
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, PRIVACY_NOTE));
-        response.on_hover_text(
+        let text = egui::RichText::new(PRIVACY_NOTE)
+            .size(12.5)
+            .color(palette.text_weak);
+        ui.add(egui::Label::new(text).wrap()).on_hover_text(
             "Every tool runs on this computer. Only the optional update check goes online.",
         );
     });

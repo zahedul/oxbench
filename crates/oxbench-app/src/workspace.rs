@@ -14,14 +14,6 @@ pub enum SidebarSection {
     Category(Category),
 }
 
-/// How the home screen lays out its tools.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HomeLayout {
-    #[default]
-    Grid,
-    List,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Workspace {
@@ -33,7 +25,6 @@ pub struct Workspace {
     pub recent: Vec<ToolId>,
     /// Sidebar sections folded shut.
     pub collapsed_sections: Vec<SidebarSection>,
-    pub home_layout: HomeLayout,
 }
 
 impl Workspace {
@@ -180,7 +171,6 @@ mod tests {
                 SidebarSection::Category(Category::Data),
                 SidebarSection::Category(Category::Data),
             ],
-            home_layout: HomeLayout::List,
         };
         workspace.normalize();
         assert_eq!(workspace.favorites, [Bcrypt]);

@@ -12,7 +12,7 @@ use eframe::egui::{Key, ThemePreference};
 
 use crate::registry::ToolId;
 use crate::settings::Settings;
-use crate::workspace::{HomeLayout, SidebarSection};
+use crate::workspace::SidebarSection;
 
 /// ⌘1 to ⌘9 open the favorites in order.
 pub const FAVORITE_KEYS: [Key; 9] = [
@@ -35,7 +35,6 @@ pub enum ShellAction {
     ToggleSection(SidebarSection),
     OpenPalette,
     SetTheme(ThemePreference),
-    SetHomeLayout(HomeLayout),
     ChangeSettings(Settings),
     CheckForUpdates,
 }
