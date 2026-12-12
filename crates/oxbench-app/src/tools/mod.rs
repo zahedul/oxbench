@@ -7,6 +7,7 @@ mod json_viewer;
 mod jwt;
 mod key_pair;
 mod lorem;
+mod markdown;
 mod password;
 mod qr;
 mod random_string;
@@ -24,6 +25,7 @@ use json_viewer::JsonViewer;
 use jwt::JwtDecoder;
 use key_pair::KeyPairGenerator;
 use lorem::LoremIpsum;
+use markdown::MarkdownPreviewer;
 use password::PasswordGenerator;
 use qr::QrGenerator;
 use random_string::RandomStringGenerator;
@@ -41,6 +43,7 @@ pub fn create_tool(id: ToolId) -> Box<dyn Tool> {
         ToolId::PasswordGenerator => Box::new(PasswordGenerator::default()),
         ToolId::Bcrypt => Box::new(BcryptTool::default()),
         ToolId::TextCompare => Box::new(TextCompare::default()),
+        ToolId::MarkdownPreviewer => Box::new(MarkdownPreviewer::default()),
         ToolId::CidrCalculator => Box::new(CidrCalculator::default()),
         ToolId::QrGenerator => Box::new(QrGenerator::default()),
         ToolId::LoremIpsum => Box::new(LoremIpsum::default()),

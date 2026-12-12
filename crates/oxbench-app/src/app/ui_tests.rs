@@ -343,6 +343,15 @@ fn render_compare_and_network_tools(
     harness
         .state_mut()
         .workspace
+        .open_tool(ToolId::MarkdownPreviewer);
+    harness.run();
+    harness.get_by_label("Load sample").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("markdown-{theme_name}"));
+
+    harness
+        .state_mut()
+        .workspace
         .open_tool(ToolId::CidrCalculator);
     harness.run();
     harness.get_by_label("Load sample").click();

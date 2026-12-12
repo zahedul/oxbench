@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 oxbench-core = { path = "../oxbench-core" }
 eframe = { version = "0.37.0", features = ["persistence"] }
+# Emoji and symbol fallbacks, so Markdown such as "Done ✅" and the preview's copy icons draw.
+egui = { version = "0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
 serde = { version = "1.0.229", features = ["derive"] }
 rfd = "0.18.0"
 rand = "0.10.4"
@@ -18,6 +20,7 @@ arboard = { version = "3.7.0", default-features = false }
 keyring = "4.2.0"
 aes-gcm = "0.11.1"
 serde_json = "1.0.154"
+egui_commonmark = { version = "0.26", default-features = false, features = ["pulldown_cmark", "better_syntax_highlighting"] }
 
 [lints]
 workspace = true

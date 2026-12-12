@@ -16,6 +16,7 @@ pub mod json;
 pub mod jwt;
 pub mod keypair;
 pub mod lorem;
+pub mod markdown;
 pub mod password;
 pub mod qr;
 pub mod random_string;

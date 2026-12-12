@@ -42,6 +42,7 @@ fn sketch_tool(sketch: &mut Sketch, id: ToolId) {
         ToolId::QrGenerator => sketch_qr(sketch),
         ToolId::LoremIpsum => sketch_paragraph(sketch),
         ToolId::TextCompare => sketch_side_by_side(sketch),
+        ToolId::MarkdownPreviewer => sketch_markdown_mark(sketch),
         ToolId::CidrCalculator => sketch_network(sketch),
     }
 }
@@ -101,6 +102,20 @@ fn sketch_token(sketch: &mut Sketch) {
     sketch.dot((66.0, 62.0), 2.0);
     sketch.circle((50.0, 22.0), 12.0);
     sketch.line(&[(44.0, 22.0), (48.5, 27.0), (57.0, 17.0)]);
+}
+
+/// The Markdown mark: an M and a down arrow in a rounded frame.
+fn sketch_markdown_mark(sketch: &mut Sketch) {
+    sketch.rect((8.0, 24.0), (92.0, 76.0), 10.0);
+    sketch.line(&[
+        (22.0, 62.0),
+        (22.0, 38.0),
+        (34.0, 52.0),
+        (46.0, 38.0),
+        (46.0, 62.0),
+    ]);
+    sketch.line(&[(70.0, 38.0), (70.0, 61.0)]);
+    sketch.line(&[(60.0, 51.0), (70.0, 62.0), (80.0, 51.0)]);
 }
 
 fn sketch_hash(sketch: &mut Sketch) {

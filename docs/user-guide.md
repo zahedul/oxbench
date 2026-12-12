@@ -42,6 +42,7 @@ On Windows and Linux, read Ctrl for ⌘ and Alt for ⌥.
 | ⌘K | Open the command palette |
 | ⌘1 to ⌘9 | Open favorite 1 to 9 |
 | ⌥⌘↓ / ⌥⌘↑ | Next / previous tool, in sidebar order |
+| ⌘O / ⌘S | Open / save a file in the Markdown Previewer |
 | ⇧⌘Space | Bring Oxbench to the front from any app (Ctrl+Alt+Space elsewhere) |
 | ⌃⌘V | Save the clipboard to Saved Clips from any app (Ctrl+Alt+V elsewhere) |
 
@@ -78,6 +79,19 @@ Errors point to the line and column.
 **Text Compare.** Paste two texts. The differences appear below, **Side by side** or
 **Unified**, with changed words highlighted. You can ignore case or whitespace, **Swap** the two
 sides, and **Copy patch** to copy a unified diff.
+
+**Markdown Previewer.** Write or paste Markdown on the left and see the page rendered on the
+right as you type, with GitHub's tables, task lists, strikethrough and footnotes, and coloured
+code blocks.
+- **Outline**: the headings, indented by level. Click one to jump to it in the preview. Hide
+  it with **Outline** in the toolbar.
+- **Open file…** (⌘O) and **Save…** (⌘S) read and write `.md` files.
+- **Copy** in the preview copies the page as HTML. **Export HTML…** saves a standalone page,
+  titled after the first `#` heading, that looks right in any browser.
+- Links within the page, such as `[Install](#install)`, jump to that heading. Headings get
+  GitHub's anchors, or the one you give with `## Install {#setup}`.
+- Images aren't loaded, so nothing is fetched from the internet. Point at an image to see its
+  description.
 
 **IP / CIDR Calculator.** For IPv4 and IPv6:
 - **Subnetting**: what a network such as `10.0.0.0/22` covers: mask, first and last host, size.

@@ -16,6 +16,7 @@ pub enum ToolId {
     PasswordGenerator,
     Bcrypt,
     TextCompare,
+    MarkdownPreviewer,
     CidrCalculator,
     QrGenerator,
     LoremIpsum,
@@ -58,7 +59,7 @@ impl Category {
 
 impl ToolId {
     /// In the order the home screen lists them.
-    pub const ALL: [ToolId; 14] = [
+    pub const ALL: [ToolId; 15] = [
         ToolId::JsonViewer,
         ToolId::EpochConverter,
         ToolId::JwtDecoder,
@@ -72,6 +73,7 @@ impl ToolId {
         ToolId::QrGenerator,
         ToolId::LoremIpsum,
         ToolId::TextCompare,
+        ToolId::MarkdownPreviewer,
         ToolId::CidrCalculator,
     ];
 
@@ -156,6 +158,22 @@ impl ToolId {
                     "patch",
                     "unified",
                     "changes",
+                ],
+            ),
+            ToolId::MarkdownPreviewer => (
+                "Markdown Previewer",
+                Category::Data,
+                "Write Markdown, see it rendered, and export it as HTML",
+                &[
+                    "markdown",
+                    "md",
+                    "preview",
+                    "readme",
+                    "render",
+                    "html",
+                    "gfm",
+                    "commonmark",
+                    "docs",
                 ],
             ),
             ToolId::CidrCalculator => (
@@ -253,6 +271,7 @@ impl ToolId {
             ToolId::QrGenerator => "QR",
             ToolId::LoremIpsum => "\u{b6}",
             ToolId::TextCompare => "\u{b1}",
+            ToolId::MarkdownPreviewer => "MD",
             ToolId::CidrCalculator => "/24",
         }
     }

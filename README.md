@@ -21,7 +21,7 @@ A Rust-made workbench for developers.
 
 | Category | Tools |
 |---|---|
-| Data & network | JSON Viewer, Epoch Converter, Text Compare, IP / CIDR Calculator |
+| Data & network | JSON Viewer, Epoch Converter, Text Compare, Markdown Previewer, IP / CIDR Calculator |
 | Security | JWT Decoder, Hash Generator, Password Generator, Bcrypt, Key Pair Generator, Saved Clips |
 | Generators | UUID / ULID, Random String, QR Generator, Lorem Ipsum |
 
@@ -137,6 +137,10 @@ Bundled fonts in `assets/fonts/`, each with its licence file:
 - [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1)
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL Open Font License 1.1)
 - [Phosphor Icons](https://phosphoricons.com/) (MIT)
+
+egui also bundles [Noto Emoji](https://github.com/googlefonts/noto-emoji) (SIL Open Font License
+1.1) and [emoji-icon-font](https://github.com/jslegers/emoji-icon-font) (MIT), so emoji in
+Markdown and other text draw.
 
 The app and menu bar icons in `assets/icons/` are the Oxbench mark (a ring over a bar), the
 same shapes `crates/oxbench-app/src/widgets/logo.rs` draws in the app.
