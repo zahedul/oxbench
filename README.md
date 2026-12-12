@@ -93,10 +93,17 @@ Installers land in `target/packages/`. Its settings are in `[package.metadata.pa
 
 ### Releases
 
-Push a version tag (for example `git tag v0.2.0 && git push origin v0.2.0`) and the
-`Release` workflow builds the installers on all three platforms and attaches them to a
-**draft** GitHub release. Publish the draft once it has been checked. Bump `version` in the
-root `Cargo.toml` first so the app's update check sees the new number.
+1. Bump `version` in the root `Cargo.toml` and merge it into `master`, so the app's update check
+   sees the new number.
+2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The `Release` workflow checks that the tag matches the version, runs fmt, clippy and the
+   tests, then builds the installers: `.dmg` for Apple Silicon and Intel Macs, `-setup.exe` for
+   Windows, `.deb` and `.AppImage` for Linux. It attaches them, a `SHA256SUMS` file and notes
+   generated from the merged pull requests to a **draft** GitHub release.
+4. Download an installer from the draft, try it, edit the notes, then publish.
+
+Running the workflow by hand (Actions → Release → Run workflow) builds the same files as run
+artifacts without making a release, which is a good dry run.
 
 ### macOS signing and notarisation
 

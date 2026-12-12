@@ -182,7 +182,11 @@ refused, so a bad key can never overwrite good data. Never log clip contents.
 
 - **CI** (`.github/workflows/ci.yml`) runs fmt, clippy and tests on macOS, Windows and Ubuntu for
   pull requests and pushes to `master`.
-- **Releases**: bump `version` in the root `Cargo.toml`, then push a tag such as `v0.2.0`. The
-  `Release` workflow builds installers on all three platforms (`cargo packager`) and attaches
-  them to a draft GitHub release to check and publish. See the README for macOS signing and
-  notarisation.
+- **Releases** (`.github/workflows/release.yml`): bump `version` in the root `Cargo.toml`, then
+  push a tag such as `v0.2.0`. The `verify` job checks the tag matches the version and runs fmt,
+  clippy and tests; `package` builds with `cargo packager` on Apple Silicon and Intel macOS,
+  Windows and Linux; `publish` writes `SHA256SUMS` and attaches everything to a draft release
+  with generated notes. See the README for the steps and for macOS signing and notarisation.
+- **AppImage**: `cargo-packager` 0.11.8 saves its `AppRun` without execute permission for
+  others, which current `appimagetool` rejects. The workflow caches an executable copy first,
+  and builds the AppImage in its own step so a failure there can't stop the `.deb`.
