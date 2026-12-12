@@ -42,7 +42,7 @@ On Windows and Linux, read Ctrl for ⌘ and Alt for ⌥.
 | ⌘K | Open the command palette |
 | ⌘1 to ⌘9 | Open favorite 1 to 9 |
 | ⌥⌘↓ / ⌥⌘↑ | Next / previous tool, in sidebar order |
-| ⌘E | Switch between Markdown and Preview in the Markdown Previewer |
+| ⌘E | Switch between Editor and Preview in the Markdown Previewer |
 | ⌘O / ⌘S | Open / save a file in the Markdown Previewer |
 | ⇧⌘Space | Bring Oxbench to the front from any app (Ctrl+Alt+Space elsewhere) |
 | ⌃⌘V | Save the clipboard to Saved Clips from any app (Ctrl+Alt+V elsewhere) |
@@ -81,19 +81,23 @@ Errors point to the line and column.
 **Unified**, with changed words highlighted. You can ignore case or whitespace, **Swap** the two
 sides, and **Copy patch** to copy a unified diff.
 
-**Markdown Previewer.** Write or paste Markdown in the **Markdown** tab, then switch to
-**Preview** (⌘E switches between them) to see the page rendered, with GitHub's tables, task
-lists, strikethrough and footnotes, and coloured code blocks. Opening a file or the sample
-shows the preview straight away.
-- **Outline**: the headings, indented by level. Click one to jump to it in the preview. Hide
-  it with **Outline** in the toolbar.
-- **Open file…** (⌘O) and **Save…** (⌘S) read and write `.md` files.
-- **Copy** in the preview copies the page as HTML. **Export HTML…** saves a standalone page,
-  titled after the first `#` heading, that looks right in any browser.
+**Markdown Previewer.** Write or paste Markdown in **Editor**, read it in **Preview**, or see
+both side by side in **Split** (⌘E switches between Editor and Preview). Opening a file or the
+sample shows the preview straight away. The toolbar counts lines, words, tables and diagrams.
+- The preview draws GitHub's tables, task lists, strikethrough and footnotes, coloured code
+  blocks, and Mermaid `erDiagram` blocks as boxes and lines. Other Mermaid diagrams show their
+  source.
+- **Outline**: the document's sections. The one you are reading is highlighted, and its number
+  shows above the preview. Click one to jump to it.
+- **Open…** (⌘O) and **Save…** (⌘S) read and write `.md` files.
+- **Copy HTML** copies the page as HTML. **Export** saves a standalone page, titled after the
+  first `#` heading, that looks right in any browser.
 - Links within the page, such as `[Install](#install)`, jump to that heading. Headings get
   GitHub's anchors, or the one you give with `## Install {#setup}`.
-- Images aren't loaded, so nothing is fetched from the internet. Point at an image to see its
-  description.
+- Links to other Markdown files, such as `[Leave](leave.md#balance)`, open that file in the
+  previewer. Other links open in your browser.
+- Images aren't loaded, so nothing is fetched from the internet. The preview shows each image's
+  description instead.
 
 **IP / CIDR Calculator.** For IPv4 and IPv6:
 - **Subnetting**: what a network such as `10.0.0.0/22` covers: mask, first and last host, size.

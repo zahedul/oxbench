@@ -1,16 +1,22 @@
-//! Markdown Previewer: an editor on the left, the rendered page on the right, an optional
-//! outline of headings, and HTML export.
+//! Markdown Previewer: write Markdown, see it rendered with an outline of its sections, follow
+//! its links, and export it as HTML. Everything is drawn on this device.
+
+mod code_view;
+mod er_view;
+mod inline_text;
+mod preview;
+mod table_view;
 
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use oxbench_core::markdown::document::{Block, parse_document, plain_text};
+use oxbench_core::markdown::links::{LinkTarget, resolve_link};
 use oxbench_core::markdown::{
-    AnchoredMarkdown, Heading, MarkdownStats, anchor_headings, find_document_title,
-    measure_markdown, render_html, render_html_page,
+    MarkdownStats, find_document_title, measure_markdown, render_html, render_html_page,
 };
 
 use crate::save_file::{Readers, SaveOutcome, save_with_dialog};
@@ -18,16 +24,19 @@ use crate::style::fonts::{Weight, mono_font, text_font};
 use crate::style::palette::Palette;
 use crate::tool::Tool;
 use crate::widgets::code_editor::{Syntax, show_numbered_editor};
-use crate::widgets::copy_button::show_copy_text_button;
-use crate::widgets::icon_button::show_small_button;
+use crate::widgets::copy_button::show_copy_button;
+use crate::widgets::icon_button::{primary_button, show_small_button};
 use crate::widgets::panel_card::{BodyPadding, show_panel_card};
+use crate::widgets::pill::{PillTone, show_tone_pill};
 use crate::widgets::section_title::show_section_title;
 use crate::widgets::status::{StatusTone, show_status};
-use crate::widgets::view_tabs::show_small_tabs;
+use crate::widgets::view_tabs::show_view_tabs;
+use preview::{PreviewState, show_preview};
 
-const SAMPLE_MARKDOWN: &str = r"# Release checklist
+const SAMPLE_MARKDOWN: &str = r#"# Release checklist
 
-A short guide to shipping a **new version**. See [Before you tag](#before-you-tag) first.
+A short guide to shipping a **new version** of the app. Read [Before you tag](#before-you-tag)
+first, and see [Platforms](#platforms) for what each build produces.
 
 ## Before you tag
 
@@ -46,29 +55,35 @@ git tag v0.2.0 && git push origin v0.2.0
 
 ## Platforms
 
-| Platform | Installer | Signed |
-|---|---|:---:|
-| macOS | `.dmg` | ~~no~~ soon |
-| Windows | `.exe` | no |
-| Linux | `.deb`, `.AppImage` | no |
+| Platform | Installer | Signed | Notes |
+|---|---|:---:|---|
+| macOS | `.dmg` for Apple Silicon and Intel | ~~no~~ soon | Open it from System Settings the first time |
+| Windows | `.exe` | no | SmartScreen may warn about an unknown publisher |
+| Linux | `.deb` and `.AppImage` | no | Global shortcuts need X11 |
 
-### Notes
+## Data model
+
+```mermaid
+erDiagram
+    releases ||--o{ installers : "ships"
+    installers ||--|| checksums : "listed in"
+    releases ||--o{ notes : "described by"
+```
 
 1. Drafts stay private until you publish them.
 2. Checksums are listed in `SHA256SUMS`.[^sums]
 
 [^sums]: One SHA-256 line per installer.
-";
+"#;
 
 const PANE_GAP: f32 = 16.0;
-const OUTLINE_WIDTH: f32 = 220.0;
-const OUTLINE_INDENT: f32 = 12.0;
-const FOOTER_HEIGHT: f32 = 20.0;
+const OUTLINE_WIDTH: f32 = 230.0;
+const OUTLINE_ROW_PADDING: i8 = 7;
+const FOOTER_HEIGHT: f32 = 30.0;
 const MIN_BODY_HEIGHT: f32 = 160.0;
-const PREVIEW_MARGIN: f32 = 20.0;
-/// How far body text moves from the normal text colour towards the weak one in the preview.
-const BODY_TEXT_SOFTENING: f32 = 0.55;
+const RIGHT_ACTIONS_WIDTH: f32 = 330.0;
 const DEFAULT_FILE_STEM: &str = "document";
+const FOOTER_NOTE: &str = "LINKS TO OTHER .MD FILES OPEN IN THE PREVIEWER · ANCHORS SCROLL";
 const SAVE_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
 const OPEN_SHORTCUT: egui::KeyboardShortcut =
@@ -76,74 +91,78 @@ const OPEN_SHORTCUT: egui::KeyboardShortcut =
 const SWITCH_VIEW_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::E);
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DocumentView {
+    Split,
+    #[default]
+    Editor,
+    Preview,
+}
+
+impl DocumentView {
+    const ALL: [DocumentView; 3] = [
+        DocumentView::Split,
+        DocumentView::Editor,
+        DocumentView::Preview,
+    ];
+
+    const fn label(self) -> &'static str {
+        match self {
+            DocumentView::Split => "Split",
+            DocumentView::Editor => "Editor",
+            DocumentView::Preview => "Preview",
+        }
+    }
+
+    /// ⌘E goes from the editor to the preview and back.
+    const fn switched(self) -> Self {
+        match self {
+            DocumentView::Editor => DocumentView::Preview,
+            DocumentView::Split | DocumentView::Preview => DocumentView::Editor,
+        }
+    }
+}
+
+/// One entry of the outline: a top-level section of the document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Section {
+    title: String,
+    anchor: String,
+}
+
 /// Everything derived from the text, rebuilt only when it changes.
 #[derive(Default)]
 struct Rendered {
-    anchored: AnchoredMarkdown,
+    blocks: Vec<Block>,
+    sections: Vec<Section>,
     html: String,
     stats: MarkdownStats,
 }
 
 impl Rendered {
     fn from_markdown(markdown: &str) -> Self {
+        let blocks = parse_document(markdown);
         Self {
-            anchored: anchor_headings(markdown),
+            sections: list_sections(&blocks),
+            blocks,
             html: render_html(markdown),
             stats: measure_markdown(markdown),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum DocumentView {
-    #[default]
-    Markdown,
-    Preview,
-}
-
-impl DocumentView {
-    const ALL: [DocumentView; 2] = [DocumentView::Markdown, DocumentView::Preview];
-
-    const fn label(self) -> &'static str {
-        match self {
-            DocumentView::Markdown => "Markdown",
-            DocumentView::Preview => "Preview",
-        }
-    }
-
-    const fn other(self) -> Self {
-        match self {
-            DocumentView::Markdown => DocumentView::Preview,
-            DocumentView::Preview => DocumentView::Markdown,
-        }
-    }
-}
-
+#[derive(Default)]
 pub struct MarkdownPreviewer {
     input: String,
-    /// The file last opened or saved, offered again as the name to save under.
-    file_name: Option<String>,
+    /// The file last opened or saved: its name is offered again when saving, and its folder is
+    /// where links to other Markdown files are looked up.
+    file_path: Option<PathBuf>,
     view: DocumentView,
-    is_outline_shown: bool,
     is_input_changed: bool,
     rendered: Rendered,
-    preview_cache: CommonMarkCache,
+    preview: PreviewState,
+    current_anchor: Option<String>,
     notice: Option<(StatusTone, String)>,
-}
-
-impl Default for MarkdownPreviewer {
-    fn default() -> Self {
-        Self {
-            input: String::new(),
-            file_name: None,
-            view: DocumentView::default(),
-            is_outline_shown: true,
-            is_input_changed: false,
-            rendered: Rendered::default(),
-            preview_cache: CommonMarkCache::default(),
-            notice: None,
-        }
-    }
 }
 
 impl MarkdownPreviewer {
@@ -153,13 +172,33 @@ impl MarkdownPreviewer {
         }
         self.is_input_changed = false;
         self.rendered = Rendered::from_markdown(&self.input);
+        self.preview.forget_document();
     }
 
-    fn replace_input(&mut self, text: String, file_name: Option<String>) {
+    fn replace_input(&mut self, text: String, file_path: Option<PathBuf>) {
         self.input = text;
-        self.file_name = file_name;
+        self.file_path = file_path;
         self.notice = None;
+        self.current_anchor = None;
         self.is_input_changed = true;
+    }
+
+    fn file_name(&self) -> Option<String> {
+        self.file_path
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+
+    /// The opened file's name without its extension, for naming saved and exported files.
+    fn file_stem(&self) -> String {
+        self.file_path
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map_or_else(
+                || DEFAULT_FILE_STEM.to_owned(),
+                |stem| stem.to_string_lossy().into_owned(),
+            )
     }
 
     fn pick_and_open_file(&mut self) {
@@ -173,26 +212,54 @@ impl MarkdownPreviewer {
         self.open_file(&path);
     }
 
-    fn open_file(&mut self, path: &Path) {
-        let file_name = describe_file_name(path);
+    fn open_file(&mut self, path: &Path) -> bool {
         match std::fs::read_to_string(path) {
             Ok(text) => {
-                self.replace_input(text, Some(file_name));
-                self.view = DocumentView::Preview;
+                self.replace_input(text, Some(path.to_path_buf()));
+                if self.view == DocumentView::Editor {
+                    self.view = DocumentView::Preview;
+                }
+                true
             }
             Err(error) => {
-                self.notice = Some((
-                    StatusTone::Error,
-                    format!("Couldn't open {file_name}: {error}."),
-                ));
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                self.notice = Some((StatusTone::Error, format!("Couldn't open {name}: {error}.")));
+                false
+            }
+        }
+    }
+
+    fn follow_link(&mut self, ctx: &egui::Context, link: &str) {
+        let base_dir = self.file_path.as_deref().and_then(Path::parent);
+        match resolve_link(link, base_dir) {
+            LinkTarget::Heading(anchor) => self.preview.scroll_to(anchor),
+            LinkTarget::MarkdownFile { path, anchor } => {
+                if self.open_file(&path)
+                    && let Some(anchor) = anchor
+                {
+                    self.preview.scroll_to(anchor);
+                }
+            }
+            LinkTarget::External(target) => {
+                let has_scheme = target.contains("://") || target.starts_with("mailto:");
+                if self.file_path.is_none() && !has_scheme {
+                    self.notice = Some((
+                        StatusTone::Warning,
+                        format!("Open the file from disk to follow \"{target}\"."),
+                    ));
+                    return;
+                }
+                ctx.open_url(egui::OpenUrl::new_tab(target));
             }
         }
     }
 
     fn save_markdown(&mut self) {
         let default_name = self
-            .file_name
-            .clone()
+            .file_name()
             .unwrap_or_else(|| format!("{}.md", self.file_stem()));
         let outcome = save_with_dialog(
             "Save Markdown",
@@ -202,7 +269,10 @@ impl MarkdownPreviewer {
             Readers::Anyone,
         );
         if let Some(SaveOutcome::Saved { file_name }) = &outcome {
-            self.file_name = Some(file_name.clone());
+            let folder = self.file_path.as_deref().and_then(Path::parent);
+            self.file_path = Some(
+                folder.map_or_else(|| PathBuf::from(file_name), |folder| folder.join(file_name)),
+            );
         }
         self.show_outcome(outcome);
     }
@@ -230,72 +300,93 @@ impl MarkdownPreviewer {
         });
     }
 
-    /// The opened file's name without its extension, for naming saved and exported files.
-    fn file_stem(&self) -> String {
-        self.file_name
-            .as_deref()
-            .and_then(|name| Path::new(name).file_stem())
-            .map_or_else(
-                || DEFAULT_FILE_STEM.to_owned(),
-                |stem| stem.to_string_lossy().into_owned(),
-            )
-    }
-
     fn show_toolbar(&mut self, ui: &mut egui::Ui) {
-        let has_text = !self.input.is_empty();
+        let has_text = !self.input.trim().is_empty();
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            if ui.button("Open file…").clicked() {
-                self.pick_and_open_file();
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let options = DocumentView::ALL.map(|view| (view, view.label()));
+            show_view_tabs(ui, &mut self.view, &options);
+            if let Some(file_name) = self.file_name() {
+                show_tone_pill(ui, &file_name, PillTone::Accent);
             }
-            if ui
-                .add_enabled(has_text, egui::Button::new("Save…"))
-                .on_hover_text("Save the Markdown as a file")
-                .clicked()
-            {
-                self.save_markdown();
-            }
-            ui.add_space(6.0);
-            ui.separator();
-            ui.add_space(6.0);
-            if ui
-                .add(egui::Button::new("Outline").selected(self.is_outline_shown))
-                .on_hover_text("List the headings beside the document")
-                .clicked()
-            {
-                self.is_outline_shown = !self.is_outline_shown;
+            if has_text {
+                self.show_stats(ui);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Clear").clicked() {
-                    self.replace_input(String::new(), None);
-                    self.view = DocumentView::Markdown;
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui
+                    .add_enabled(has_text, primary_button(ui, "Export"))
+                    .on_hover_text("Save the page as an HTML file")
+                    .clicked()
+                {
+                    self.export_html();
                 }
-                if ui.button("Load sample").clicked() {
-                    self.replace_input(SAMPLE_MARKDOWN.to_owned(), None);
-                    self.view = DocumentView::Preview;
+                show_copy_button(ui, "Copy HTML", &self.rendered.html);
+                let open_shortcut = ui.ctx().format_shortcut(&OPEN_SHORTCUT);
+                if ui
+                    .button("Open…")
+                    .on_hover_text(format!("Open a Markdown file ({open_shortcut})"))
+                    .clicked()
+                {
+                    self.pick_and_open_file();
                 }
             });
         });
     }
 
+    /// Lines, words, tables and diagrams, left out when the toolbar has no room for them.
+    fn show_stats(&self, ui: &mut egui::Ui) {
+        let stats = self.rendered.stats;
+        let mut facts = vec![
+            count_noun(stats.lines, "line"),
+            count_noun(stats.words, "word"),
+        ];
+        if stats.tables > 0 {
+            facts.push(count_noun(stats.tables, "table"));
+        }
+        if stats.diagrams > 0 {
+            facts.push(count_noun(stats.diagrams, "diagram"));
+        }
+        let text = facts.join(" · ").to_uppercase();
+        let font = mono_font(12.0, Weight::Medium);
+        let width = ui
+            .painter()
+            .layout_no_wrap(text.clone(), font.clone(), egui::Color32::PLACEHOLDER)
+            .size()
+            .x;
+        if ui.available_width() - width < RIGHT_ACTIONS_WIDTH {
+            return;
+        }
+        ui.label(
+            egui::RichText::new(text)
+                .font(font)
+                .color(Palette::of(ui).text_weak),
+        );
+    }
+
     fn show_panes(&mut self, ui: &mut egui::Ui, height: f32) {
-        let outline_space = if self.is_outline_shown {
-            OUTLINE_WIDTH + PANE_GAP
-        } else {
-            0.0
-        };
-        let document_width = (ui.available_width() - outline_space).floor();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = PANE_GAP;
-            if self.is_outline_shown {
-                self.show_outline_pane(ui, egui::vec2(OUTLINE_WIDTH, height));
+            match self.view {
+                DocumentView::Editor => {
+                    self.show_editor_pane(ui, egui::vec2(ui.available_width(), height));
+                }
+                DocumentView::Preview => {
+                    self.show_outline_pane(ui, egui::vec2(OUTLINE_WIDTH, height));
+                    self.show_preview_pane(ui, egui::vec2(ui.available_width(), height));
+                }
+                DocumentView::Split => {
+                    let half = ((ui.available_width() - PANE_GAP) / 2.0).floor();
+                    self.show_editor_pane(ui, egui::vec2(half, height));
+                    self.show_preview_pane(ui, egui::vec2(ui.available_width(), height));
+                }
             }
-            self.show_document_pane(ui, egui::vec2(document_width, height));
         });
     }
 
     fn show_outline_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
         let mut target: Option<String> = None;
+        let current = self.current_anchor.clone();
         show_panel_card(
             ui,
             "markdown_outline_card",
@@ -306,157 +397,185 @@ impl MarkdownPreviewer {
                 show_section_title(ui, "Outline");
             },
             |ui, target| {
-                *target = show_outline(ui, &self.rendered.anchored.headings);
+                *target = show_outline(ui, &self.rendered.sections, current.as_deref());
             },
         );
         if let Some(anchor) = target {
-            self.view = DocumentView::Preview;
-            self.preview_cache
-                .scroll_to_heading(&preview_id(), Some(anchor));
+            self.preview.scroll_to(anchor);
         }
     }
 
-    /// One card that shows either the Markdown or the rendered page, so each gets the full width.
-    fn show_document_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
-        let mut should_export = false;
+    fn show_editor_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
         let mut is_changed = false;
+        let mut action = None;
         show_panel_card(
             ui,
-            "markdown_document_card",
+            "markdown_editor_card",
             size,
             BodyPadding::EdgeToEdge,
-            self,
-            |ui, previewer| {
-                let options = DocumentView::ALL.map(|view| (view, view.label()));
-                show_small_tabs(ui, &mut previewer.view, &options);
-                if let Some(file_name) = &previewer.file_name {
-                    ui.add_space(10.0);
-                    show_meta(ui, file_name);
-                }
-                let has_text = !previewer.input.trim().is_empty();
+            &mut self.input,
+            |ui, input| {
+                show_section_title(ui, "Markdown");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    should_export =
-                        show_small_button(ui, "Export HTML…", "Export HTML", has_text).clicked();
-                    show_copy_text_button(ui, "Copy HTML", &previewer.rendered.html);
+                    let has_text = !input.is_empty();
+                    if show_small_button(ui, "Save…", "Save the Markdown as a file", has_text)
+                        .clicked()
+                    {
+                        action = Some(EditorAction::Save);
+                    }
+                    if show_small_button(ui, "Clear", "Clear", has_text).clicked() {
+                        action = Some(EditorAction::Clear);
+                    }
+                    if show_small_button(ui, "Load sample", "Load sample", true).clicked() {
+                        action = Some(EditorAction::LoadSample);
+                    }
                 });
             },
-            |ui, previewer| match previewer.view {
-                DocumentView::Markdown => {
-                    is_changed = show_numbered_editor(
-                        ui,
-                        "markdown_input",
-                        &mut previewer.input,
-                        "Write or paste Markdown here",
-                        Syntax::Plain,
-                    )
-                    .changed();
-                }
-                DocumentView::Preview => previewer.show_preview(ui),
+            |ui, input| {
+                is_changed = show_numbered_editor(
+                    ui,
+                    "markdown_input",
+                    input,
+                    "Write or paste Markdown here",
+                    Syntax::Plain,
+                )
+                .changed();
             },
         );
         if is_changed {
             self.notice = None;
             self.is_input_changed = true;
         }
-        if should_export {
-            self.export_html();
+        match action {
+            Some(EditorAction::Save) => self.save_markdown(),
+            Some(EditorAction::Clear) => self.replace_input(String::new(), None),
+            Some(EditorAction::LoadSample) => {
+                self.replace_input(SAMPLE_MARKDOWN.to_owned(), None);
+                if self.view == DocumentView::Editor {
+                    self.view = DocumentView::Preview;
+                }
+            }
+            None => {}
         }
     }
 
-    fn show_preview(&mut self, ui: &mut egui::Ui) {
-        if self.input.trim().is_empty() {
-            ui.add_space(PREVIEW_MARGIN);
-            ui.horizontal(|ui| {
-                ui.add_space(PREVIEW_MARGIN);
-                ui.weak("Nothing to preview yet. Write some Markdown first.");
-            });
-            return;
-        }
-        // egui draws **bold** in its "strong" colour rather than a heavier font, and the theme
-        // makes that colour the accent, which reads as a link. Bold gets full contrast instead,
-        // over body text a step softer, so it still stands out.
-        let palette = Palette::of(ui);
-        let visuals = ui.visuals_mut();
-        visuals.widgets.active.fg_stroke.color = palette.text_strong;
-        visuals.widgets.noninteractive.fg_stroke.color = palette
-            .text
-            .lerp_to_gamma(palette.text_weak, BODY_TEXT_SOFTENING);
-        egui::ScrollArea::vertical()
-            .id_salt("markdown_preview_scroll")
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                let page_width = ui.available_width() - 2.0 * PREVIEW_MARGIN;
-                ui.add_space(PREVIEW_MARGIN);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(PREVIEW_MARGIN);
-                    ui.vertical(|ui| {
-                        ui.set_width(page_width);
-                        CommonMarkViewer::new()
-                            .enable_scroll_to_heading(true)
-                            .show_alt_text_on_hover(true)
-                            .show_with_id(
-                                preview_id(),
-                                ui,
-                                &mut self.preview_cache,
-                                &self.rendered.anchored.text,
-                            );
+    fn show_preview_pane(&mut self, ui: &mut egui::Ui, size: egui::Vec2) {
+        let section_number = self.current_anchor.as_deref().and_then(|anchor| {
+            self.rendered
+                .sections
+                .iter()
+                .position(|section| section.anchor == anchor)
+        });
+        let mut clicked_link = None;
+        show_panel_card(
+            ui,
+            "markdown_preview_card",
+            size,
+            BodyPadding::EdgeToEdge,
+            self,
+            |ui, _| {
+                show_section_title(ui, "Preview");
+                if let Some(index) = section_number {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Section {}", index + 1))
+                                .font(text_font(12.5, Weight::Medium))
+                                .color(Palette::of(ui).text_weak),
+                        );
                     });
-                });
-                ui.add_space(PREVIEW_MARGIN);
+                }
+            },
+            |ui, previewer| clicked_link = previewer.show_preview_body(ui),
+        );
+        if let Some(link) = clicked_link {
+            self.follow_link(ui.ctx(), &link);
+        }
+    }
+
+    fn show_preview_body(&mut self, ui: &mut egui::Ui) -> Option<String> {
+        if self.input.trim().is_empty() {
+            ui.add_space(20.0);
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                ui.weak("Nothing to preview yet. Write some Markdown, open a file, or");
+                if ui.link("load the sample").clicked() {
+                    self.replace_input(SAMPLE_MARKDOWN.to_owned(), None);
+                }
             });
+            return None;
+        }
+        let output = show_preview(ui, &self.rendered.blocks, &mut self.preview);
+        let current_anchor = output
+            .current_anchor
+            .and_then(|anchor| self.outline_entry_for(&anchor));
+        if current_anchor != self.current_anchor {
+            self.current_anchor = current_anchor;
+            // The header and outline were drawn before the page found its section.
+            ui.ctx().request_repaint();
+        }
+        if let Some(anchor) = output.missing_anchor {
+            self.notice = Some((
+                StatusTone::Warning,
+                format!("There is no heading \"#{anchor}\" in this document."),
+            ));
+        }
+        output.clicked_link
+    }
+
+    /// The outline lists top-level sections only; a sub-heading belongs to the section above it,
+    /// and the title and text before the first section count as the first section.
+    fn outline_entry_for(&self, anchor: &str) -> Option<String> {
+        let mut current = self
+            .rendered
+            .sections
+            .first()
+            .map(|section| section.anchor.clone());
+        for block in &self.rendered.blocks {
+            let Block::Heading {
+                anchor: heading, ..
+            } = block
+            else {
+                continue;
+            };
+            if self
+                .rendered
+                .sections
+                .iter()
+                .any(|section| &section.anchor == heading)
+            {
+                current = Some(heading.clone());
+            }
+            if heading == anchor {
+                break;
+            }
+        }
+        current
     }
 
     fn show_footer(&self, ui: &mut egui::Ui) {
         let palette = Palette::of(ui);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
-            let save = ui.ctx().format_shortcut(&SAVE_SHORTCUT);
-            let open = ui.ctx().format_shortcut(&OPEN_SHORTCUT);
-            let switch = ui.ctx().format_shortcut(&SWITCH_VIEW_SHORTCUT);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{switch} to switch view · {open} to open · {save} to save"
-                    ))
-                    .font(text_font(12.5, Weight::Regular))
+            ui.spacing_mut().item_spacing.x = 14.0;
+            show_tone_pill(ui, "Rendered locally", PillTone::Success);
+            if let Some((tone, message)) = &self.notice {
+                show_status(ui, *tone, message);
+                return;
+            }
+            ui.label(
+                egui::RichText::new(FOOTER_NOTE)
+                    .font(mono_font(12.0, Weight::Medium))
                     .color(palette.text_weak),
-                );
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    self.show_footer_facts(ui, &palette);
-                });
-            });
+            );
         });
     }
+}
 
-    fn show_footer_facts(&self, ui: &mut egui::Ui, palette: &Palette) {
-        if let Some((tone, message)) = &self.notice {
-            show_status(ui, *tone, message);
-            return;
-        }
-        if self.input.is_empty() {
-            show_status(
-                ui,
-                StatusTone::Neutral,
-                "Write Markdown, or open a .md file.",
-            );
-            return;
-        }
-        let stats = self.rendered.stats;
-        let facts = [
-            count_noun(stats.lines, "line"),
-            count_noun(stats.words, "word"),
-            count_noun(self.rendered.anchored.headings.len(), "heading"),
-            format!("{} min read", stats.reading_minutes.max(1)),
-        ];
-        for fact in facts {
-            ui.label(
-                egui::RichText::new(fact)
-                    .font(mono_font(12.5, Weight::Regular))
-                    .color(palette.text_weak),
-            );
-        }
-    }
+#[derive(Clone, Copy)]
+enum EditorAction {
+    Save,
+    Clear,
+    LoadSample,
 }
 
 impl Tool for MarkdownPreviewer {
@@ -469,7 +588,7 @@ impl Tool for MarkdownPreviewer {
             self.save_markdown();
         }
         if ui.input_mut(|input| input.consume_shortcut(&SWITCH_VIEW_SHORTCUT)) {
-            self.view = self.view.other();
+            self.view = self.view.switched();
         }
         self.rerender_if_changed();
         self.show_toolbar(ui);
@@ -482,76 +601,107 @@ impl Tool for MarkdownPreviewer {
     }
 }
 
-fn preview_id() -> egui::Id {
-    egui::Id::unique("markdown_preview")
+/// The outline's entries. A document whose only top-level heading is its title lists the
+/// sections one level below it; otherwise it lists its top-level headings.
+fn list_sections(blocks: &[Block]) -> Vec<Section> {
+    let headings: Vec<(u8, &str, String)> = blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::Heading {
+                level,
+                anchor,
+                content,
+            } => Some((*level, anchor.as_str(), plain_text(content))),
+            _ => None,
+        })
+        .collect();
+    let Some(top_level) = headings.iter().map(|(level, ..)| *level).min() else {
+        return Vec::new();
+    };
+    let title_count = headings
+        .iter()
+        .filter(|(level, ..)| *level == top_level)
+        .count();
+    let level_below = headings
+        .iter()
+        .map(|(level, ..)| *level)
+        .filter(|level| *level > top_level)
+        .min();
+    let section_level = match level_below {
+        Some(level) if title_count == 1 => level,
+        _ => top_level,
+    };
+    headings
+        .into_iter()
+        .filter(|(level, ..)| *level == section_level)
+        .map(|(_, anchor, title)| Section {
+            title,
+            anchor: anchor.to_owned(),
+        })
+        .collect()
 }
 
-/// Lists the headings, indented by level. Returns the anchor of the one clicked.
-fn show_outline(ui: &mut egui::Ui, headings: &[Heading]) -> Option<String> {
-    if headings.is_empty() {
+/// Lists the sections, marking the one being read. Returns the anchor of the one clicked.
+fn show_outline(ui: &mut egui::Ui, sections: &[Section], current: Option<&str>) -> Option<String> {
+    if sections.is_empty() {
         ui.weak("Headings appear here.");
         return None;
     }
     let palette = Palette::of(ui);
-    let top_level = headings
-        .iter()
-        .map(|heading| heading.level)
-        .min()
-        .unwrap_or(1);
     let mut clicked = None;
     egui::ScrollArea::vertical()
         .id_salt("markdown_outline")
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            for heading in headings {
-                let depth = heading.level.saturating_sub(top_level);
-                let weight = if depth == 0 {
-                    Weight::Semibold
+            for section in sections {
+                let is_current = current == Some(section.anchor.as_str());
+                let (weight, color, fill) = if is_current {
+                    (Weight::Semibold, palette.accent_text, palette.accent_soft)
                 } else {
-                    Weight::Regular
+                    (Weight::Regular, palette.text, egui::Color32::TRANSPARENT)
                 };
-                let color = if depth == 0 {
-                    palette.text_strong
-                } else {
-                    palette.text_weak
-                };
-                ui.horizontal(|ui| {
-                    ui.add_space(OUTLINE_INDENT * f32::from(depth));
-                    let title = egui::RichText::new(&heading.title)
-                        .font(text_font(13.0, weight))
-                        .color(color);
-                    let response = ui
-                        .add(egui::Button::new(title).frame(false).truncate())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if response.clicked() {
-                        clicked = Some(heading.anchor.clone());
-                    }
-                });
+                let title = egui::RichText::new(&section.title)
+                    .font(text_font(13.5, weight))
+                    .color(color);
+                let response = egui::Frame::new()
+                    .fill(fill)
+                    .corner_radius(8)
+                    .inner_margin(egui::Margin::symmetric(10, OUTLINE_ROW_PADDING))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(egui::Label::new(title).wrap().sense(egui::Sense::click()))
+                    })
+                    .inner;
+                if response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    clicked = Some(section.anchor.clone());
+                }
             }
         });
     clicked
 }
 
-fn show_meta(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        egui::RichText::new(text)
-            .font(mono_font(12.0, Weight::Regular))
-            .color(Palette::of(ui).text_faint),
-    );
-}
-
-fn describe_file_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
 fn count_noun(count: usize, noun: &str) -> String {
+    let formatted = group_thousands(count);
     if count == 1 {
-        format!("1 {noun}")
+        format!("{formatted} {noun}")
     } else {
-        format!("{count} {noun}s")
+        format!("{formatted} {noun}s")
     }
+}
+
+/// `4220` as `4,220`.
+fn group_thousands(number: usize) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
 }

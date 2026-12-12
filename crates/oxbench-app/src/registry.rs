@@ -163,7 +163,7 @@ impl ToolId {
             ToolId::MarkdownPreviewer => (
                 "Markdown Previewer",
                 Category::Data,
-                "Write Markdown, see it rendered, and export it as HTML",
+                "Write Markdown and see it rendered live, entirely on this device.",
                 &[
                     "markdown",
                     "md",

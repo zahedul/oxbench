@@ -1,10 +1,18 @@
-//! Markdown: GitHub-style rendering to HTML, an outline of headings, and simple statistics.
+//! Markdown: GitHub-style rendering to HTML, a document tree for drawing it, an outline of
+//! headings, links, Mermaid ER diagrams and simple statistics.
+
+pub mod document;
+pub mod er_diagram;
+pub mod links;
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::ops::Range;
 
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+
+/// The fence language of a Mermaid diagram, as in ```` ```mermaid ````.
+pub const MERMAID_LANGUAGE: &str = "mermaid";
 
 /// Average silent reading speed, used for the "min read" estimate.
 const WORDS_PER_MINUTE: usize = 200;
@@ -58,6 +66,9 @@ pub struct MarkdownStats {
     pub lines: usize,
     pub words: usize,
     pub reading_minutes: usize,
+    pub tables: usize,
+    /// Fenced `mermaid` blocks.
+    pub diagrams: usize,
 }
 
 /// The `CommonMark` extensions GitHub supports: tables, task lists, strikethrough and
@@ -132,25 +143,37 @@ pub fn find_document_title(markdown: &str) -> Option<String> {
 }
 
 pub fn measure_markdown(markdown: &str) -> MarkdownStats {
-    let words = count_words(markdown);
+    let mut words = 0;
+    let mut tables = 0;
+    let mut diagrams = 0;
+    let mut is_in_code_block = false;
+    for event in Parser::new_ext(markdown, markdown_options()) {
+        match event {
+            Event::Start(Tag::Table(_)) => tables += 1,
+            Event::Start(Tag::CodeBlock(kind)) => {
+                is_in_code_block = true;
+                if document::code_language(&kind) == MERMAID_LANGUAGE {
+                    diagrams += 1;
+                }
+            }
+            Event::End(TagEnd::CodeBlock) => is_in_code_block = false,
+            // Words a reader sees: text and inline code, not markup, link targets or code blocks.
+            Event::Text(text) | Event::Code(text) if !is_in_code_block => {
+                words += text
+                    .split_whitespace()
+                    .filter(|word| word.chars().any(char::is_alphanumeric))
+                    .count();
+            }
+            _ => {}
+        }
+    }
     MarkdownStats {
         lines: markdown.lines().count(),
         words,
         reading_minutes: words.div_ceil(WORDS_PER_MINUTE),
+        tables,
+        diagrams,
     }
-}
-
-/// Words a reader sees: text and inline code, not markup, links' targets or HTML tags.
-fn count_words(markdown: &str) -> usize {
-    Parser::new_ext(markdown, markdown_options())
-        .map(|event| match event {
-            Event::Text(text) | Event::Code(text) => text
-                .split_whitespace()
-                .filter(|word| word.chars().any(char::is_alphanumeric))
-                .count(),
-            _ => 0,
-        })
-        .sum()
 }
 
 struct FoundHeading {
@@ -369,14 +392,16 @@ mod tests {
     #[test]
     fn counts_the_words_a_reader_sees() {
         let stats = measure_markdown(
-            "# Title here\n\nSee [the docs](https://example.com/a/b) and `run()`.\n",
+            "# Title here\n\nSee [the docs](https://example.com/a/b) and `run()`.\n\n```sh\nnot counted\n```\n\n| a |\n|---|\n| b |\n\n```mermaid\nerDiagram\n```\n",
         );
         assert_eq!(
             stats,
             MarkdownStats {
-                lines: 3,
-                words: 7,
-                reading_minutes: 1
+                lines: 15,
+                words: 9,
+                reading_minutes: 1,
+                tables: 1,
+                diagrams: 1,
             }
         );
         assert_eq!(measure_markdown("").reading_minutes, 0);
