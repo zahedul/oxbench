@@ -39,6 +39,9 @@ const CARD_GAP: f32 = 16.0;
 const ROW_PADDING: f32 = 8.0;
 const LINE_LABEL_WIDTH: f32 = 150.0;
 
+/// Room kept at the field's right end for the longest unit badge, "milliseconds".
+const BADGE_SPACE: i8 = 124;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum View {
     #[default]
@@ -219,14 +222,14 @@ impl EpochConverter {
             .map(|parsed| parsed.unit);
         show_card(ui, "Timestamp → date", |ui| {
             show_row_label(ui, "Timestamp");
-            let is_now_clicked =
-                show_input_row(ui, &mut self.timestamp_input, "1700000000", |ui| {
-                    let is_clicked = ui.button("Now").clicked();
-                    if let Some(unit) = detected {
-                        show_tone_pill(ui, &unit.label().to_lowercase(), PillTone::Success);
-                    }
-                    is_clicked
-                });
+            let badge = detected.map(|unit| unit.label().to_lowercase());
+            let is_now_clicked = show_badged_input_row(
+                ui,
+                &mut self.timestamp_input,
+                "1700000000",
+                badge.as_deref(),
+                |ui| ui.button("Now").clicked(),
+            );
             if is_now_clicked {
                 self.timestamp_input = format_timestamp(now, TimeUnit::Seconds);
                 self.timestamp_unit = None;
@@ -621,10 +624,38 @@ fn show_input_row<R>(
     hint: &str,
     add_trailing: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    show_badged_input_row(ui, text, hint, None, add_trailing)
+}
+
+/// Like `show_input_row`, with `badge` shown as a pill inside the field's right end.
+fn show_badged_input_row<R>(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    hint: &str,
+    badge: Option<&str>,
+    add_trailing: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let right_margin = if badge.is_some() { BADGE_SPACE } else { 10 };
     let input = egui::TextEdit::singleline(text)
         .font(egui::TextStyle::Monospace)
-        .hint_text(hint);
-    input_row::show_input_row(ui, input, add_trailing).1
+        .hint_text(hint)
+        .margin(egui::Margin {
+            left: 12,
+            right: right_margin,
+            top: 0,
+            bottom: 0,
+        });
+    let (response, trailing) = input_row::show_input_row(ui, input, add_trailing);
+    if let Some(badge) = badge {
+        let inner = response.rect.shrink2(egui::vec2(6.0, 0.0));
+        let mut badge_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        show_tone_pill(&mut badge_ui, badge, PillTone::Success);
+    }
+    trailing
 }
 
 /// `90061 / 60` as `1501.017`, trimmed of trailing zeros.
