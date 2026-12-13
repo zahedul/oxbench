@@ -26,9 +26,9 @@ mod supported {
 
     /// macOS draws a template icon in the menu bar's own colour; Windows shows the app icon.
     #[cfg(target_os = "macos")]
-    const ICON_PNG: &[u8] = include_bytes!("../../../../../assets/icons/tray-template.png");
+    const ICON_PNG: &[u8] = asset_bytes!("icons/tray-template.png");
     #[cfg(not(target_os = "macos"))]
-    const ICON_PNG: &[u8] = include_bytes!("../../../../../assets/icons/32x32.png");
+    const ICON_PNG: &[u8] = asset_bytes!("icons/32x32.png");
 
     const SHOW_ID: &str = "show";
     const QUIT_ID: &str = "quit";
