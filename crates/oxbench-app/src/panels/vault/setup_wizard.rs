@@ -25,8 +25,6 @@ const LEFT_SHARE: f32 = 0.62;
 const HEADING_TILE_SIDE: f32 = 44.0;
 const STEP_DOT_SIDE: f32 = 22.0;
 const STRENGTH_SEGMENTS: u8 = 4;
-const STRONG_LENGTH: usize = 12;
-const PASSPHRASE_WORDS: usize = 4;
 const FOOTER: &str =
     "STORED ONLY ON THIS DEVICE · ENCRYPTED WITH AES-256-GCM · KEY DERIVED WITH ARGON2ID";
 
@@ -269,20 +267,10 @@ fn show_strength_bar(ui: &mut egui::Ui, strength: &Strength) {
 fn show_stronger_checklist(ui: &mut egui::Ui, password: &str, strength: &Strength) {
     let palette = Palette::of(ui);
     let length = password.chars().count();
-    let words = password
-        .split(|c: char| c.is_whitespace() || c == '-' || c == '_')
-        .filter(|word| !word.is_empty())
-        .count();
     let checks = [
         (
             length >= MIN_PASSWORD_CHARS,
             format!("{MIN_PASSWORD_CHARS} or more characters"),
-        ),
-        (
-            length >= STRONG_LENGTH || words >= PASSPHRASE_WORDS,
-            format!(
-                "{STRONG_LENGTH} or more characters, or a passphrase of {PASSPHRASE_WORDS}+ words"
-            ),
         ),
         (
             !password.is_empty() && !strength.is_common_password,
