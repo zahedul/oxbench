@@ -577,13 +577,14 @@ mod tests {
     #[test]
     fn connection_strings_mask_the_password_unless_copied() {
         let mut entry = Entry::new("db".to_owned(), EntryKind::Database, "Prod".to_owned(), 0);
+        let password = crate::test_support::plain_password();
         for (label, value) in [
             ("Engine", "MySQL"),
             ("Host", "db.internal"),
             ("Port", "3306"),
             ("Database", "shop"),
             ("Username", "app"),
-            ("Password", "s3cret"),
+            ("Password", password.as_str()),
         ] {
             if let Some(field) = entry.fields.iter_mut().find(|field| field.label == label) {
                 value.clone_into(&mut field.value);
@@ -594,8 +595,8 @@ mod tests {
             Some("mysql://app:••••••••@db.internal:3306/shop")
         );
         assert_eq!(
-            entry.connection_string(false).as_deref(),
-            Some("mysql://app:s3cret@db.internal:3306/shop")
+            entry.connection_string(false),
+            Some(format!("mysql://app:{password}@db.internal:3306/shop"))
         );
     }
 

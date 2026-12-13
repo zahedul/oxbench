@@ -14,6 +14,7 @@ use crate::backend::vault::sealed::KdfCost;
 use crate::backend::vault::store::VaultStore;
 use crate::panels::tool::Tool;
 use crate::style::install_style;
+use crate::test_support::plain_password;
 
 const TEST_COST: KdfCost = KdfCost {
     memory_kib: 64,
@@ -123,16 +124,21 @@ fn a_new_vault_saves_items_and_reopens_with_the_password() {
     create_vault(&mut harness);
     harness.get_by_label("No items yet. Add one with + New item.");
     harness.get_by_label_contains("Your vault is ready.");
-    add_login(&mut harness, "GitHub", "ada", "s3cret-pass-word");
+    let password = plain_password();
+    add_login(&mut harness, "GitHub", "ada", &password);
     harness.get_by_label("Saved to vault · GitHub");
     harness.get_by_label("ada");
     assert!(
-        harness.query_by_label("s3cret-pass-word").is_none(),
+        harness.query_by_label(&password).is_none(),
         "the password is masked"
     );
 
     let file = std::fs::read(folder.join("vault.oxv")).unwrap();
-    assert!(!file.windows(16).any(|window| window == b"s3cret-pass-word"));
+    assert!(
+        !file
+            .windows(password.len())
+            .any(|window| window == password.as_bytes())
+    );
 
     harness.get_by_label_contains("Lock now").click();
     harness.run();
@@ -293,7 +299,7 @@ fn undo_takes_back_the_last_save() {
     let folder = temp_folder("undo");
     let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
     create_vault(&mut harness);
-    add_login(&mut harness, "GitHub", "ada", "s3cret-pass-word");
+    add_login(&mut harness, "GitHub", "ada", &plain_password());
     harness.get_by_role_and_label(Role::Button, "Undo").click();
     harness.run();
     assert_eq!(

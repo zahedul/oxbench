@@ -1,5 +1,6 @@
 //! Drives the real app headlessly: clicks, key presses and typed text, as a user would.
 
+use crate::test_support::{sample_access_secret, strong_password};
 use eframe::egui::{self, Event, Key, Modifiers, ThemePreference};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -402,10 +403,14 @@ fn render_step_eight_tools(
 
     harness.state_mut().workspace.open_tool(ToolId::SavedClips);
     harness.run();
+    let database_url = format!(
+        "postgres://app:{}@db.internal:5432/app",
+        crate::test_support::plain_password()
+    );
     for capture in [
         "https://staging.example.com/login",
         "Meeting notes: ship the redesign on Friday",
-        "postgres://app:s3cret@db.internal:5432/app",
+        database_url.as_str(),
     ] {
         queue_capture(&harness.ctx, Ok(capture.to_owned()));
     }
@@ -451,7 +456,7 @@ fn seed_sample_vault(password: &str) {
                     "5432",
                     "orders",
                     "app_rw",
-                    "Tq7!vR2#mZp9$Lw4xK8e",
+                    strong_password().as_str(),
                 ],
                 &["prod"],
                 0,
@@ -826,9 +831,9 @@ fn render_cloud_account(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str,
             "https://example.signin.aws.amazon.com/console",
         ),
         ("IAM user", "iam-admin"),
-        ("Password", "kT9#vQ2!mZ7$pL4x"),
+        ("Password", strong_password().as_str()),
         ("Access key ID", "AKIAIOSFODNN7WQ7K"),
-        ("Secret access key", "wJalrXUtnFEMIK7MDENG"),
+        ("Secret access key", sample_access_secret().as_str()),
         ("Notes", "Break-glass admin. Use the role for daily work."),
         ("Tags", "aws admin "),
     ] {
@@ -864,7 +869,7 @@ fn render_wifi(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_na
     for (label, text) in [
         ("Name", "Office Wi-Fi"),
         ("Network name (SSID)", "Office Floor 2"),
-        ("Wi-Fi password", "kT9#vQ2!mZ7$pL4x"),
+        ("Wi-Fi password", strong_password().as_str()),
         ("Notes", "Guest network is separate."),
         ("Tags", "shared "),
     ] {
@@ -954,7 +959,7 @@ fn render_new_database_item(
         (Role::TextInput, "Port", "5432"),
         (Role::TextInput, "Database", "orders"),
         (Role::TextInput, "Username", "app_rw"),
-        (Role::PasswordInput, "Password", "Tq7!vR2#mZp9$Lw4xK8eB3nY"),
+        (Role::PasswordInput, "Password", strong_password().as_str()),
         (
             Role::MultilineTextInput,
             "Notes",

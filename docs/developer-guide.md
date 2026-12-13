@@ -199,6 +199,10 @@ temporary folder (`vault_folder()` never returns the real data folder under `cfg
 - **UI**: `egui_kittest` harnesses. Find nodes by accessible label (`get_by_label`), or by role
   and label (`get_by_role_and_label`) when two nodes share a label. Long-running work is awaited
   with `tasks::step_until`.
+- **Sample credentials**: take passwords and keys for tests from `test_support`
+  (`strong_password`, `plain_password`, `sample_access_secret`) rather than writing them as
+  literals. Secret scanners such as GitGuardian flag random-looking strings next to words like
+  "password", even in tests.
 - **Screenshots**: render every page in both themes for a visual check:
 
   ```sh

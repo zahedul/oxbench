@@ -167,10 +167,13 @@ mod tests {
 
     #[test]
     fn spots_secrets() {
-        assert!(looks_secret("DB_PASSWORD=hunter2"));
+        let password = crate::test_support::plain_password();
+        assert!(looks_secret(&format!("DB_PASSWORD={password}")));
         assert!(looks_secret("Authorization: Bearer abc"));
         assert!(looks_secret("-----BEGIN OPENSSH PRIVATE KEY-----\nabc"));
-        assert!(looks_secret("postgres://app:s3cret@db.internal:5432/app"));
+        assert!(looks_secret(&format!(
+            "postgres://app:{password}@db.internal:5432/app"
+        )));
         assert!(looks_secret("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"));
         assert!(looks_secret("acct_51HxQ2k3J9aBcDeFgHiJkLmNo"));
         assert!(looks_secret("tok_1234567890abcdefghijklmnopqrstuv"));

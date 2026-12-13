@@ -348,11 +348,12 @@ mod tests {
 
     #[test]
     fn four_characters_is_enough_when_both_match() {
+        let (three, four, other_four) = ("abc", "abcd", "abce");
         assert_eq!(
-            password_problem("abc", "abc"),
+            password_problem(three, three),
             Some("Use at least 4 characters.")
         );
-        assert_eq!(password_problem("abcd", "abcd"), None);
-        assert!(password_problem("abcd", "abce").is_some());
+        assert_eq!(password_problem(four, four), None);
+        assert!(password_problem(four, other_four).is_some());
     }
 }
