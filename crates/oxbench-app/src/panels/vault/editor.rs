@@ -11,6 +11,7 @@ use super::custom_fields::{self, CustomFields};
 use super::env_table::{ENV_FORMATS, count_variables, show_env_table};
 use super::note_editor::show_note_editor;
 use super::setup_wizard::show_strength_bar;
+use crate::backend::keypair::read_openssh_public;
 use crate::backend::password::{PasswordSpec, check_strength, generate_password};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
 use crate::components::card::card_frame;
@@ -61,6 +62,10 @@ enum Input {
     },
     /// Short values as removable chips, stored comma-separated, such as an API key's scopes.
     Chips,
+    /// An OpenSSH private key: masked apart from its BEGIN and END lines, with Import file.
+    PrivateKey,
+    /// The public key, filled in from the private key when it can be read from it.
+    PublicKey,
     Multiline {
         is_mono: bool,
     },
@@ -131,6 +136,7 @@ const SECRET: Input = Input::Secret {
 const PASTED_SECRET: Input = Input::Secret {
     action: SecretAction::Paste,
 };
+const SSH_KEY_TYPES: &[&str] = &["ed25519", "rsa", "ecdsa"];
 const KEY_TYPES: &[&str] = &[
     "Secret key",
     "Publishable key",
@@ -178,18 +184,26 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[
                     &[
-                        required("Host", Input::Mono, 0.6, "bastion.example.com"),
+                        required("Host", Input::Mono, 0.5, "bastion.example.com"),
                         cell("Port", Input::Mono, 0.15, "22"),
-                        cell("User", Input::Mono, 0.25, "deploy"),
+                        required("User", Input::Mono, 0.35, "deploy"),
                     ],
                     &[required(
                         "Private key",
-                        SECRET_LINES,
+                        Input::PrivateKey,
                         1.0,
                         "-----BEGIN OPENSSH PRIVATE KEY-----",
                     )],
-                    &[cell("Passphrase", SECRET, 1.0, "")],
-                    &[cell("Public key", MONO_LINES, 1.0, "ssh-ed25519 AAAA…")],
+                    &[
+                        cell("Key type", Input::Choice(SSH_KEY_TYPES), 0.5, ""),
+                        cell("Passphrase", SECRET, 0.5, ""),
+                    ],
+                    &[cell(
+                        "Public key",
+                        Input::PublicKey,
+                        1.0,
+                        "ssh-ed25519 AAAA…",
+                    )],
                 ]
             }
         }
@@ -945,6 +959,10 @@ fn show_cells(ui: &mut egui::Ui, draft: &mut Draft, row: &[Cell]) -> Option<Stri
 fn show_cell(ui: &mut egui::Ui, draft: &mut Draft, cell: &Cell) -> Option<String> {
     match cell.input {
         Input::ConnectionString => show_connection_string(ui, &draft.entry),
+        Input::PublicKey => {
+            let index = draft.field_index(cell.label)?;
+            show_public_key_cell(ui, draft, index, cell)
+        }
         Input::EnvVariables => {
             let index = draft.field_index(cell.label)?;
             show_env_cell(ui, draft, index, cell)
@@ -1040,7 +1058,8 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
             )
             .labelled_by(label);
         }
-        Input::ConnectionString | Input::EnvVariables => {}
+        Input::PrivateKey => show_private_key_cell(ui, draft, index, cell),
+        Input::ConnectionString | Input::EnvVariables | Input::PublicKey => {}
     }
 }
 
@@ -1103,6 +1122,254 @@ fn show_secret_cell(
         ui.add_space(2.0);
         show_strength_bar(ui, &check_strength(&field.value));
     }
+}
+
+/// The private key box: the key masked except its armour lines, with Import file and Show
+/// in its corner. A readable key fills in the key type and public key below it.
+fn show_private_key_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Cell) {
+    let palette = Palette::of(ui);
+    let label = show_caption(ui, cell.caption, cell.is_required, |ui| {
+        note(ui, "Pasted or imported");
+    });
+    let is_revealed = draft.revealed.contains(&index);
+    let error_id = ui.make_persistent_id(("vault_key_import_error", index));
+    let mut is_toggled = false;
+    let mut imported = None;
+    let font = mono_font(12.5, Weight::Regular);
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(9)
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 6,
+            top: 6,
+            bottom: 6,
+        })
+        .show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                // Room for Import file and the eye, so the key never runs under them.
+                let buttons_width = 150.0;
+                let width = (ui.available_width() - buttons_width).max(80.0);
+                let value = &mut draft.entry.fields[index].value;
+                if is_revealed || value.trim().is_empty() {
+                    ui.add(
+                        egui::TextEdit::multiline(value)
+                            .id_salt(("vault_item_field", index))
+                            .frame(egui::Frame::NONE)
+                            .font(font.clone())
+                            .margin(egui::Margin::symmetric(0, 6))
+                            .hint_text(cell.hint)
+                            .desired_rows(4)
+                            .desired_width(width),
+                    )
+                    .labelled_by(label);
+                } else {
+                    let layout = egui::Layout::top_down(egui::Align::Min);
+                    let preview = ui
+                        .allocate_ui_with_layout(egui::vec2(width, 0.0), layout, |ui| {
+                            ui.set_width(width);
+                            ui.add_space(6.0);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(mask_key(value))
+                                        .font(font.clone())
+                                        .color(palette.text),
+                                )
+                                .extend()
+                                .sense(egui::Sense::click()),
+                            )
+                        })
+                        .inner
+                        .labelled_by(label)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Show the key to edit it");
+                    if preview.clicked() {
+                        is_toggled = true;
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if ui
+                        .add(icon_label_button(icons::UPLOAD_SIMPLE, "Import file"))
+                        .clicked()
+                    {
+                        imported = Some(import_key_file());
+                    }
+                    let (icon, caption) = if is_revealed {
+                        (icons::EYE_SLASH, format!("Hide {}", cell.caption))
+                    } else {
+                        (icons::EYE, format!("Show {}", cell.caption))
+                    };
+                    if show_icon_button(ui, icon, &caption).clicked() {
+                        is_toggled = true;
+                    }
+                });
+            });
+        });
+    if is_toggled {
+        toggle(&mut draft.revealed, index);
+    }
+    match imported {
+        Some(Ok(Some(key))) => {
+            draft.entry.fields[index].value = key;
+            ui.data_mut(|data| data.remove::<String>(error_id));
+        }
+        Some(Err(message)) => {
+            ui.data_mut(|data| data.insert_temp(error_id, message));
+        }
+        Some(Ok(None)) | None => {}
+    }
+    if let Some(message) = ui.data(|data| data.get_temp::<String>(error_id)) {
+        ui.add_space(4.0);
+        ui.colored_label(palette.error, message);
+    }
+    fill_from_private_key(draft, index);
+}
+
+/// The key's first and last armour lines with two short lines of dots between, so the box
+/// shows what kind of key it holds without showing the key or how long it is.
+fn mask_key(text: &str) -> String {
+    let lines: Vec<&str> = text.trim().lines().collect();
+    let dots = "•".repeat(38);
+    let first = lines.first().copied().unwrap_or_default();
+    let last = lines.last().copied().unwrap_or_default();
+    match (
+        first.starts_with("-----"),
+        last.starts_with("-----") && lines.len() > 1,
+    ) {
+        (true, true) => format!("{first}\n{dots}\n{dots}\n{last}"),
+        (true, false) => format!("{first}\n{dots}\n{dots}"),
+        _ => format!("{dots}\n{dots}"),
+    }
+}
+
+/// Asks for a private key file and reads it. Cancelling the dialog is not an error.
+fn import_key_file() -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Import a private key")
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(&path)
+        .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
+    Ok(Some(text.trim().to_owned() + "\n"))
+}
+
+/// A readable OpenSSH private key decides the key type and the public key, so they are
+/// filled in from it rather than typed.
+fn fill_from_private_key(draft: &mut Draft, private_index: usize) {
+    let Some(public) = read_openssh_public(&draft.entry.fields[private_index].value) else {
+        return;
+    };
+    for (label, value) in [
+        ("Public key", public.line.as_str()),
+        ("Key type", public.key_type),
+    ] {
+        if let Some(index) = draft.field_index(label)
+            && draft.entry.fields[index].value != value
+        {
+            value.clone_into(&mut draft.entry.fields[index].value);
+        }
+    }
+}
+
+/// `type start…end comment`: the key's type, the first few characters of its data and the
+/// comment, which are the parts people recognise a key by.
+fn shorten_public_key(line: &str) -> String {
+    let mut parts = line.splitn(3, ' ');
+    let (Some(type_name), Some(data)) = (parts.next(), parts.next()) else {
+        return line.to_owned();
+    };
+    let start: String = data.chars().take(24).collect();
+    let data = if data.chars().count() > 24 {
+        start + "…"
+    } else {
+        start
+    };
+    match parts.next() {
+        Some(comment) => format!("{type_name} {data} {comment}"),
+        None => format!("{type_name} {data}"),
+    }
+}
+
+/// The public key on one line with Copy. Read-only while it comes from the private key;
+/// otherwise it can be pasted in.
+fn show_public_key_cell(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    index: usize,
+    cell: &Cell,
+) -> Option<String> {
+    let palette = Palette::of(ui);
+    let is_derived = draft
+        .field_index("Private key")
+        .is_some_and(|private| read_openssh_public(&draft.entry.fields[private].value).is_some());
+    let label = show_caption(ui, cell.caption, cell.is_required, |ui| {
+        if is_derived {
+            note(ui, "Derived from the private key");
+        }
+    });
+    let inset_y = 3_i8;
+    let inner_height = ui.spacing().interact_size.y - 2.0 * (f32::from(inset_y) + 1.0);
+    let mut copied = None;
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(9)
+        .inner_margin(egui::Margin {
+            left: 11,
+            right: 3,
+            top: inset_y,
+            bottom: inset_y,
+        })
+        .show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = inner_height;
+            let value = &mut draft.entry.fields[index].value;
+            let public_key = value.trim().to_owned();
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    if is_derived {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(shorten_public_key(&public_key))
+                                    .font(mono_font(12.5, Weight::Regular))
+                                    .color(palette.text),
+                            )
+                            .truncate(),
+                        )
+                        .labelled_by(label);
+                        return;
+                    }
+                    ui.add(
+                        egui::TextEdit::singleline(value)
+                            .id_salt(("vault_item_field", index))
+                            .frame(egui::Frame::NONE)
+                            .font(egui::TextStyle::Monospace)
+                            .text_color(palette.text)
+                            .clip_text(true)
+                            .hint_text(cell.hint)
+                            .min_size(egui::vec2(0.0, inner_height))
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .labelled_by(label);
+                },
+                |ui| {
+                    let can_copy = !public_key.is_empty();
+                    if ui
+                        .add_enabled(can_copy, icon_label_button(icons::COPY, "Copy"))
+                        .clicked()
+                    {
+                        copy_secret(ui.ctx(), &public_key, false);
+                        copied = Some("the public key".to_owned());
+                    }
+                },
+            );
+        });
+    copied
 }
 
 fn toggle(set: &mut HashSet<usize>, index: usize) {

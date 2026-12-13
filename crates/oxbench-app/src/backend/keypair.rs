@@ -262,6 +262,90 @@ fn format_openssh_private(key: &OpensshKey, comment: &str, check: u32) -> String
     pem
 }
 
+/// What an OpenSSH private key gives away without its passphrase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpensshPublic {
+    /// One line, as in `authorized_keys`, with the key's comment when it can be read.
+    pub line: String,
+    /// `ed25519`, `rsa` or `ecdsa`, as `ssh-keygen -t` names them.
+    pub key_type: &'static str,
+}
+
+/// Reads the public half out of an `openssh-key-v1` private key. The public key is stored in
+/// the clear even when the private part is encrypted, so no passphrase is needed; only the
+/// comment, which lives in the private part, is lost then.
+pub fn read_openssh_public(private_openssh: &str) -> Option<OpensshPublic> {
+    let body: String = private_openssh
+        .trim()
+        .strip_prefix("-----BEGIN OPENSSH PRIVATE KEY-----")?
+        .trim_end()
+        .strip_suffix("-----END OPENSSH PRIVATE KEY-----")?
+        .split_whitespace()
+        .collect();
+    let container = STANDARD.decode(body).ok()?;
+    let mut reader = WireReader(container.strip_prefix(b"openssh-key-v1\0")?);
+    let cipher = reader.string()?;
+    reader.string()?; // the key derivation function
+    reader.string()?; // its options
+    if reader.u32()? != 1 {
+        return None;
+    }
+    let public_blob = reader.string()?;
+    let type_name = std::str::from_utf8(WireReader(public_blob).string()?).ok()?;
+    let key_type = match type_name {
+        "ssh-ed25519" => "ed25519",
+        "ssh-rsa" => "rsa",
+        name if name.starts_with("ecdsa-sha2-") => "ecdsa",
+        _ => return None,
+    };
+    let encoded = STANDARD.encode(public_blob);
+    let comment = (cipher == b"none")
+        .then(|| read_private_comment(reader.string()?, type_name))
+        .flatten()
+        .filter(|comment| !comment.is_empty());
+    let line = match comment {
+        Some(comment) => format!("{type_name} {encoded} {comment}"),
+        None => format!("{type_name} {encoded}"),
+    };
+    Some(OpensshPublic { line, key_type })
+}
+
+/// The comment at the end of an unencrypted private section, after the key's own fields.
+fn read_private_comment(section: &[u8], type_name: &str) -> Option<String> {
+    let mut reader = WireReader(section);
+    if reader.u32()? != reader.u32()? {
+        return None;
+    }
+    reader.string()?; // the key type again
+    let field_count = match type_name {
+        "ssh-ed25519" => 2,
+        "ssh-rsa" => 6,
+        _ => 3,
+    };
+    for _ in 0..field_count {
+        reader.string()?;
+    }
+    String::from_utf8(reader.string()?.to_vec()).ok()
+}
+
+/// Reads SSH's binary encoding (RFC 4251), the other half of `WireWriter`.
+struct WireReader<'a>(&'a [u8]);
+
+impl<'a> WireReader<'a> {
+    fn u32(&mut self) -> Option<u32> {
+        let (head, rest) = self.0.split_first_chunk::<4>()?;
+        self.0 = rest;
+        Some(u32::from_be_bytes(*head))
+    }
+
+    fn string(&mut self) -> Option<&'a [u8]> {
+        let length = usize::try_from(self.u32()?).ok()?;
+        let (head, rest) = self.0.split_at_checked(length)?;
+        self.0 = rest;
+        Some(head)
+    }
+}
+
 fn encoding_error(error: &impl std::fmt::Display) -> CoreError {
     CoreError::InvalidInput(format!("Couldn't encode the key: {error}."))
 }
@@ -331,6 +415,25 @@ mod tests {
         assert_eq!(signing_key.verifying_key(), verifying_key);
         let blob = decode_public_blob(&pair.public_openssh);
         assert_eq!(&blob[blob.len() - 32..], verifying_key.as_bytes());
+    }
+
+    #[test]
+    fn public_keys_are_read_back_from_openssh_private_keys() {
+        for (algorithm, key_type) in [
+            (KeyAlgorithm::Ed25519, "ed25519"),
+            (KeyAlgorithm::EcdsaP256, "ecdsa"),
+            (KeyAlgorithm::Rsa2048, "rsa"),
+        ] {
+            let pair = generate(algorithm);
+            let read = read_openssh_public(&pair.private_openssh).unwrap();
+            assert_eq!(read.line, pair.public_openssh);
+            assert_eq!(read.key_type, key_type);
+        }
+        assert_eq!(
+            read_openssh_public("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n"),
+            None
+        );
+        assert_eq!(read_openssh_public("not a key"), None);
     }
 
     #[test]

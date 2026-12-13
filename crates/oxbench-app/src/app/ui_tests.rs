@@ -660,6 +660,7 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     harness.run();
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
     render_api_key(harness, output_dir, theme_name);
+    render_ssh_key(harness, output_dir, theme_name);
     render_note_and_env_file(harness, output_dir, theme_name);
     render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
@@ -750,6 +751,55 @@ fn render_api_key(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme
             .query_by_role_and_label(Role::TextInput, "Support contact")
             .is_none(),
         "Enter folds the row back into its chip"
+    );
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A new SSH key with a pasted private key, whose public key and type fill themselves in.
+fn render_ssh_key(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use crate::backend::keypair::{KeyAlgorithm, generate_key_pair};
+    use egui::accesskit::Role;
+    use rand::SeedableRng;
+
+    let pair = generate_key_pair(
+        KeyAlgorithm::Ed25519,
+        "deploy@10.0.4.12",
+        &mut rand::rngs::StdRng::seed_from_u64(7),
+    )
+    .unwrap();
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "SSH key")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Name", "Deploy server"),
+        ("Host", "10.0.4.12"),
+        ("Port", "22"),
+        ("User", "deploy"),
+        ("Private key", pair.private_openssh.as_str()),
+        ("Passphrase", "correct horse"),
+        ("Notes", "Authorised on the staging deploy host."),
+        ("Tags", "staging "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("deploy@10.0.4.12")
+            .is_some(),
+        "the public key, with its comment, is read from the private key"
+    );
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-ssh-key-{theme_name}"),
     );
     harness.get_by_label("Cancel").click();
     harness.run();

@@ -90,6 +90,7 @@ impl EntryKind {
                 ("Port", false),
                 ("User", false),
                 ("Private key", true),
+                ("Key type", false),
                 ("Passphrase", true),
                 ("Public key", false),
             ],

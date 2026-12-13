@@ -180,6 +180,9 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
   **Add variable** adds a row, and **Copy as .env** copies them all in the chosen **Format**.
 - **API keys** have a service, key type, base URL, expiry date and scopes. **Paste** in the key
   box fills it from the clipboard. Type a scope and press Enter, a comma or a space.
+- **SSH keys** keep the private key hidden except its first and last lines; click it or the eye
+  to see and edit it, or **Import file** to load one. An OpenSSH private key fills in its key
+  type and public key by itself, even when it has a passphrase.
 - **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
   italic or code, or turns the selected lines into a bulleted or numbered list.
 - Databases show a connection string built from the fields, with the password masked. Copying it

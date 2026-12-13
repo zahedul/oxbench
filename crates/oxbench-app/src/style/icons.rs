@@ -46,6 +46,7 @@ pub const SUN: &str = "\u{E472}";
 pub const TERMINAL_WINDOW: &str = "\u{EAE8}";
 pub const TEXT_T: &str = "\u{E48A}";
 pub const TRASH: &str = "\u{E4A6}";
+pub const UPLOAD_SIMPLE: &str = "\u{E4C0}";
 pub const USER: &str = "\u{E4C2}";
 pub const VAULT: &str = "\u{E76E}";
 pub const WARNING: &str = "\u{E4E0}";
