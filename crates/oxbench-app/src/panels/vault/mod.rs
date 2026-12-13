@@ -36,7 +36,6 @@ use lock_screens::{ResetForm, UnlockForm};
 use settings::SettingsPage;
 use setup_wizard::{RecoveryAction, RecoveryForm, SetupAction, SetupForm};
 
-const AUTO_LOCK_AFTER: Duration = Duration::from_mins(5);
 const LOCK_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::L);
 
@@ -77,7 +76,8 @@ enum Screen {
 pub struct VaultTool {
     store: VaultStore,
     cost: KdfCost,
-    idle_limit: Duration,
+    /// Tests set a short idle limit here; otherwise the vault's own setting decides.
+    idle_limit_override: Option<Duration>,
     screen: Screen,
     job: JobSlot<KeyJob>,
     last_activity: Instant,
@@ -95,16 +95,12 @@ pub fn vault_folder() -> std::path::PathBuf {
 impl Default for VaultTool {
     fn default() -> Self {
         let folder = vault_folder();
-        Self::new(
-            VaultStore::in_folder(&folder),
-            KdfCost::RECOMMENDED,
-            AUTO_LOCK_AFTER,
-        )
+        Self::new(VaultStore::in_folder(&folder), KdfCost::RECOMMENDED, None)
     }
 }
 
 impl VaultTool {
-    pub fn new(store: VaultStore, cost: KdfCost, idle_limit: Duration) -> Self {
+    pub fn new(store: VaultStore, cost: KdfCost, idle_limit_override: Option<Duration>) -> Self {
         let (screen, notice) = match store.read() {
             Ok(None) => (Screen::Setup(SetupForm::default()), None),
             Ok(Some(_)) => (Screen::Locked(UnlockForm::default()), None),
@@ -116,7 +112,7 @@ impl VaultTool {
         Self {
             store,
             cost,
-            idle_limit,
+            idle_limit_override,
             screen,
             job: JobSlot::default(),
             last_activity: Instant::now(),
@@ -266,6 +262,7 @@ impl VaultTool {
             contents: VaultContents {
                 settings: VaultSettings {
                     should_auto_lock: setup.should_auto_lock,
+                    ..VaultSettings::default()
                 },
                 ..VaultContents::default()
             },
@@ -331,9 +328,15 @@ impl VaultTool {
         let Screen::Unlocked(session) = &self.screen else {
             return;
         };
-        if !session.contents.settings.should_auto_lock {
+        let settings = session.contents.settings;
+        if !settings.should_auto_lock {
             return;
         }
+        let idle_limit = self
+            .idle_limit_override
+            .unwrap_or(Duration::from_mins(u64::from(
+                settings.auto_lock_minutes.max(1),
+            )));
         let has_lost_focus = ui.input(|input| input.viewport().focused == Some(false));
         if has_lost_focus {
             self.lock(Some((
@@ -348,17 +351,18 @@ impl VaultTool {
             self.last_activity = Instant::now();
         }
         let idle = self.last_activity.elapsed();
-        if idle >= self.idle_limit {
-            let minutes = self.idle_limit.as_secs() / 60;
+        if idle >= idle_limit {
+            let minutes = idle_limit.as_secs() / 60;
+            let unit = if minutes == 1 { "minute" } else { "minutes" };
             self.lock(Some((
                 StatusTone::Neutral,
-                format!("Locked after {minutes} minutes without use."),
+                format!("Locked after {minutes} {unit} without use."),
             )));
             return;
         }
         // Wakes the window when the time is up, so an open vault doesn't stay on screen.
         ui.ctx()
-            .request_repaint_after(self.idle_limit.saturating_sub(idle));
+            .request_repaint_after(idle_limit.saturating_sub(idle));
     }
 }
 

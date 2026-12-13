@@ -19,6 +19,24 @@ pub fn show_icon_button(ui: &mut egui::Ui, icon: &str, label: &str) -> egui::Res
         .on_hover_text(label)
 }
 
+/// An icon button that stays in the accent colour while `is_on`, such as a favorite star.
+pub fn show_toggle_icon_button(
+    ui: &mut egui::Ui,
+    icon: &str,
+    label: &str,
+    is_on: bool,
+) -> egui::Response {
+    let (_, response) = ui.allocate_exact_size(
+        egui::vec2(ICON_BUTTON_SIZE, ICON_BUTTON_SIZE),
+        Sense::click(),
+    );
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, label));
+    paint_icon_button(ui, &response, icon, is_on);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
 fn paint_icon_button(ui: &egui::Ui, response: &egui::Response, icon: &str, is_on: bool) {
     let rect = response.rect;
     if !ui.is_rect_visible(rect) {

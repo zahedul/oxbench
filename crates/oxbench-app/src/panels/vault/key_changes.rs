@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use eframe::egui;
 
-use super::settings::{PendingKeys, SettingsAction};
+use super::settings::{PendingKeys, SettingsAction, minutes_text};
 use super::{KeyJob, Screen, VaultTool, save_session};
 use crate::backend::save_file::{Readers, SaveOutcome, save_with_dialog};
 use crate::backend::vault::recovery::RecoveryKey;
@@ -59,6 +59,7 @@ impl VaultTool {
             SettingsAction::SavedKeyFile(outcome) => self.report_saved_file(outcome),
             SettingsAction::ExportBackup => self.export_backup(),
             SettingsAction::SetAutoLock(is_on) => self.set_auto_lock(is_on),
+            SettingsAction::SetAutoLockMinutes(minutes) => self.set_auto_lock_minutes(minutes),
         }
     }
 
@@ -234,6 +235,22 @@ impl VaultTool {
         };
         self.notice = Some(match save_session(&self.store, session) {
             Ok(()) => (StatusTone::Success, message.to_owned()),
+            Err(error) => (StatusTone::Error, error),
+        });
+        self.last_activity = Instant::now();
+    }
+
+    fn set_auto_lock_minutes(&mut self, minutes: u32) {
+        let Screen::Unlocked(session) = &mut self.screen else {
+            return;
+        };
+        session.contents.settings.auto_lock_minutes = minutes;
+        let message = format!(
+            "The vault now locks after {} without use.",
+            minutes_text(minutes)
+        );
+        self.notice = Some(match save_session(&self.store, session) {
+            Ok(()) => (StatusTone::Success, message),
             Err(error) => (StatusTone::Error, error),
         });
         self.last_activity = Instant::now();

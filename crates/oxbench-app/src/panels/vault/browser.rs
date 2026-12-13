@@ -39,6 +39,8 @@ const SEARCH_SHORTCUT: egui::KeyboardShortcut =
 pub struct Browser {
     kind: Option<EntryKind>,
     tag: Option<String>,
+    /// Only starred items are listed; the type filter is cleared while this is on.
+    is_favorites_only: bool,
     pub(super) query: String,
     selected: Option<String>,
     pub(super) draft: Option<Draft>,
@@ -159,17 +161,30 @@ fn show_filter_dropdown(ui: &mut egui::Ui, contents: &VaultContents, browser: &m
     let selected_text = match (&browser.tag, browser.kind) {
         (Some(tag), _) => format!("#{tag}"),
         (None, Some(kind)) => kind.plural().to_owned(),
+        (None, None) if browser.is_favorites_only => "Favorites".to_owned(),
         (None, None) => "All items".to_owned(),
     };
     egui::ComboBox::from_id_salt("vault_filter")
         .selected_text(selected_text)
         .height(420.0)
         .show_ui(ui, |ui| {
-            let is_everything = browser.kind.is_none() && browser.tag.is_none();
+            let is_everything =
+                browser.kind.is_none() && browser.tag.is_none() && !browser.is_favorites_only;
             let all = format!("All items  {}", contents.entries.len());
             if ui.selectable_label(is_everything, all).clicked() {
                 browser.kind = None;
                 browser.tag = None;
+                browser.is_favorites_only = false;
+            }
+            let favorites = contents.favorite_count();
+            if favorites > 0 || browser.is_favorites_only {
+                let is_selected = browser.tag.is_none() && browser.is_favorites_only;
+                let caption = format!("Favorites  {favorites}");
+                if ui.selectable_label(is_selected, caption).clicked() {
+                    browser.kind = None;
+                    browser.tag = None;
+                    browser.is_favorites_only = true;
+                }
             }
             for kind in EntryKind::ALL {
                 let is_selected = browser.tag.is_none() && browser.kind == Some(kind);
@@ -177,6 +192,7 @@ fn show_filter_dropdown(ui: &mut egui::Ui, contents: &VaultContents, browser: &m
                 if ui.selectable_label(is_selected, caption).clicked() {
                     browser.kind = Some(kind);
                     browser.tag = None;
+                    browser.is_favorites_only = false;
                 }
             }
             let tags = contents.tags();
@@ -191,6 +207,7 @@ fn show_filter_dropdown(ui: &mut egui::Ui, contents: &VaultContents, browser: &m
                 {
                     browser.kind = None;
                     browser.tag = Some(tag);
+                    browser.is_favorites_only = false;
                 }
             }
         })
@@ -440,18 +457,23 @@ fn show_types_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    if show_type_row(
-                        ui,
-                        "All items",
-                        contents.entries.len(),
-                        browser.kind.is_none(),
-                    ) {
+                    let is_everything = browser.kind.is_none() && !browser.is_favorites_only;
+                    if show_type_row(ui, "All items", contents.entries.len(), is_everything) {
                         browser.kind = None;
+                        browser.is_favorites_only = false;
+                    }
+                    let favorites = contents.favorite_count();
+                    if (favorites > 0 || browser.is_favorites_only)
+                        && show_type_row(ui, "Favorites", favorites, browser.is_favorites_only)
+                    {
+                        browser.kind = None;
+                        browser.is_favorites_only = true;
                     }
                     for kind in EntryKind::ALL {
-                        let is_selected = browser.kind == Some(kind);
+                        let is_selected = browser.kind == Some(kind) && !browser.is_favorites_only;
                         if show_type_row(ui, kind.plural(), contents.count_of(kind), is_selected) {
                             browser.kind = Some(kind);
+                            browser.is_favorites_only = false;
                         }
                     }
                     let tags = contents.tags();
@@ -512,7 +534,11 @@ fn show_type_row(ui: &mut egui::Ui, label: &str, count: usize, is_selected: bool
 fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2, filter: Filter) {
     let contents = &session.contents;
     let browser = &mut session.browser;
-    let listed: Vec<&Entry> = contents.list(browser.kind, browser.tag.as_deref(), &browser.query);
+    let listed: Vec<&Entry> = contents
+        .list(browser.kind, browser.tag.as_deref(), &browser.query)
+        .into_iter()
+        .filter(|entry| !browser.is_favorites_only || entry.is_favorite)
+        .collect();
     let is_selection_listed = browser
         .selected
         .as_ref()
@@ -635,6 +661,19 @@ fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool, is_new: bo
         palette.text_weak,
         text_width,
     );
+    if entry.is_favorite {
+        let name_end = egui::pos2(
+            text_left + name.size().x + 6.0,
+            rect.center().y - 17.0 + name.size().y / 2.0,
+        );
+        painter.text(
+            name_end,
+            egui::Align2::LEFT_CENTER,
+            icons::STAR,
+            icon_font(12.0),
+            palette.accent,
+        );
+    }
     painter.galley(
         egui::pos2(text_left, rect.center().y - 17.0),
         name,
@@ -793,6 +832,18 @@ fn show_detail_card(
     match action {
         Some(DetailAction::Edit) => {
             session.browser.draft = Some(Draft::editing(entry));
+        }
+        Some(DetailAction::ToggleFavorite) => {
+            if let Some(entry) = session.contents.find_mut(&entry_id) {
+                entry.is_favorite = !entry.is_favorite;
+                let verb = if entry.is_favorite {
+                    "Added to"
+                } else {
+                    "Removed from"
+                };
+                outcome.message = Some(format!("{verb} favorites: \"{}\".", entry.name));
+            }
+            outcome.is_changed = true;
         }
         Some(DetailAction::Copied(label)) => {
             if let Some(entry) = session.contents.find_mut(&entry_id) {
