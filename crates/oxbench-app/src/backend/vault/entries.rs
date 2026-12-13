@@ -109,6 +109,8 @@ impl EntryKind {
                 ("Secret access key", true),
                 ("Region", false),
                 ("Console URL", false),
+                ("IAM user", false),
+                ("Password", true),
             ],
             EntryKind::EnvFile => &[("Variables", true)],
             EntryKind::Certificate => &[

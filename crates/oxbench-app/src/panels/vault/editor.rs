@@ -10,7 +10,7 @@ use super::clipboard::copy_secret;
 use super::custom_fields::{self, CustomFields};
 use super::env_table::{ENV_FORMATS, count_variables, show_env_table};
 use super::note_editor::show_note_editor;
-use super::setup_wizard::show_strength_bar;
+use super::setup_wizard::show_inline_strength;
 use crate::backend::keypair::read_openssh_public;
 use crate::backend::password::{PasswordSpec, check_strength, generate_password};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
@@ -26,6 +26,7 @@ const TYPE_CARD_WIDTH: f32 = 270.0;
 const CARD_GAP: f32 = 14.0;
 const CELL_GAP: f32 = 14.0;
 const ROW_GAP: f32 = 4.0;
+const CAPTION_HEIGHT: f32 = 20.0;
 const FOOTER_HEIGHT: f32 = 56.0;
 const GENERATED_LENGTH: usize = 24;
 const SAVE_SHORTCUT: egui::KeyboardShortcut =
@@ -228,13 +229,20 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[
                     &[
-                        cell("Provider", Input::Choice(PROVIDERS), 0.3, ""),
-                        cell("Account", Input::Mono, 0.4, "1234-5678-9012"),
+                        required("Provider", Input::Choice(PROVIDERS), 0.4, ""),
+                        required("Account", Input::Mono, 0.3, "1234-5678-9012")
+                            .titled("Account ID"),
                         cell("Region", Input::Mono, 0.3, "eu-west-1"),
                     ],
-                    &[cell("Access key ID", Input::Mono, 1.0, "AKIA…")],
-                    &[required("Secret access key", SECRET, 1.0, "")],
-                    &[cell("Console URL", Input::Mono, 1.0, "https://…")],
+                    &[
+                        cell("Console URL", Input::Mono, 0.55, "https://…"),
+                        cell("IAM user", Input::Mono, 0.45, "iam-admin"),
+                    ],
+                    &[cell("Password", GENERATED_SECRET, 1.0, "")],
+                    &[
+                        cell("Access key ID", Input::Mono, 0.5, "AKIA…"),
+                        required("Secret access key", SECRET, 0.5, ""),
+                    ],
                 ]
             }
         }
@@ -753,6 +761,10 @@ fn show_caption(
     add_note: impl FnOnce(&mut egui::Ui),
 ) -> egui::Id {
     let palette = Palette::of(ui);
+    // Sides makes its row as tall as an input; a caption only needs its text, so a short
+    // row keeps the caption close to the input it names.
+    let height = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = CAPTION_HEIGHT;
     let (id, ()) = egui::Sides::new().show(
         ui,
         |ui| {
@@ -775,6 +787,7 @@ fn show_caption(
         },
         add_note,
     );
+    ui.spacing_mut().interact_size.y = height;
     id
 }
 
@@ -1120,7 +1133,7 @@ fn show_secret_cell(
     }
     if action == SecretAction::Generate && !field.value.is_empty() {
         ui.add_space(2.0);
-        show_strength_bar(ui, &check_strength(&field.value));
+        show_inline_strength(ui, &check_strength(&field.value));
     }
 }
 

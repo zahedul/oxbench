@@ -239,17 +239,69 @@ pub(super) fn show_label_row(
 }
 
 pub(super) fn show_strength_bar(ui: &mut egui::Ui, strength: &Strength) {
+    let color = strength_color(ui, strength);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
+    paint_strength_segments(ui, rect, strength, color);
+    ui.add_space(6.0);
+    egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.label(
+                egui::RichText::new(strength.label)
+                    .font(text_font(12.5, Weight::Semibold))
+                    .color(color),
+            );
+        },
+        |ui| {
+            if strength.score <= 1 {
+                ui.label(small_text("You can still continue", color));
+            }
+        },
+    );
+}
+
+/// The bars and the verdict on one line, for forms where space is short.
+pub(super) fn show_inline_strength(ui: &mut egui::Ui, strength: &Strength) {
+    let color = strength_color(ui, strength);
+    let verdict = ui.painter().layout_no_wrap(
+        strength.label.to_owned(),
+        text_font(11.5, Weight::Semibold),
+        color,
+    );
+    let gap = 10.0;
+    let (row, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), verdict.size().y),
+        egui::Sense::hover(),
+    );
+    let bars = egui::Rect::from_min_max(
+        egui::pos2(row.left(), row.center().y - 2.0),
+        egui::pos2(row.right() - verdict.size().x - gap, row.center().y + 2.0),
+    );
+    paint_strength_segments(ui, bars, strength, color);
+    let verdict_left = row.right() - verdict.size().x;
+    ui.painter()
+        .galley(egui::pos2(verdict_left, row.top()), verdict, color);
+}
+
+fn strength_color(ui: &egui::Ui, strength: &Strength) -> egui::Color32 {
     let palette = Palette::of(ui);
-    let filled = strength.score.clamp(1, STRENGTH_SEGMENTS);
-    let is_weak = strength.score <= 1;
-    let color = match strength.score {
+    match strength.score {
         0 | 1 => palette.warning,
         2 => palette.accent.lerp_to_gamma(palette.warning, 0.5),
         _ => palette.success,
-    };
+    }
+}
+
+fn paint_strength_segments(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    strength: &Strength,
+    color: egui::Color32,
+) {
+    let palette = Palette::of(ui);
+    let filled = strength.score.clamp(1, STRENGTH_SEGMENTS);
     let gap = 6.0;
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 4.0), egui::Sense::hover());
     let segment_width =
         (rect.width() - gap * f32::from(STRENGTH_SEGMENTS - 1)) / f32::from(STRENGTH_SEGMENTS);
     for segment in 0..STRENGTH_SEGMENTS {
@@ -265,22 +317,6 @@ pub(super) fn show_strength_bar(ui: &mut egui::Ui, strength: &Strength) {
         };
         ui.painter().rect_filled(segment_rect, 2.0, fill);
     }
-    ui.add_space(6.0);
-    egui::Sides::new().show(
-        ui,
-        |ui| {
-            ui.label(
-                egui::RichText::new(strength.label)
-                    .font(text_font(12.5, Weight::Semibold))
-                    .color(color),
-            );
-        },
-        |ui| {
-            if is_weak {
-                ui.label(small_text("You can still continue", color));
-            }
-        },
-    );
 }
 
 pub(super) fn show_stronger_checklist(ui: &mut egui::Ui, password: &str, strength: &Strength) {

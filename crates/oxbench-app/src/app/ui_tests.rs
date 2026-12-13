@@ -661,6 +661,7 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
     render_api_key(harness, output_dir, theme_name);
     render_ssh_key(harness, output_dir, theme_name);
+    render_cloud_account(harness, output_dir, theme_name);
     render_note_and_env_file(harness, output_dir, theme_name);
     render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
@@ -800,6 +801,48 @@ fn render_ssh_key(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme
         harness,
         output_dir,
         &format!("vault-new-ssh-key-{theme_name}"),
+    );
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A new cloud account, filled in like its design.
+fn render_cloud_account(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Cloud account")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Name", "AWS console"),
+        ("Account ID", "4821 9037 5512"),
+        ("Region", "eu-west-1"),
+        (
+            "Console URL",
+            "https://example.signin.aws.amazon.com/console",
+        ),
+        ("IAM user", "iam-admin"),
+        ("Password", "kT9#vQ2!mZ7$pL4x"),
+        ("Access key ID", "AKIAIOSFODNN7WQ7K"),
+        ("Secret access key", "wJalrXUtnFEMIK7MDENG"),
+        ("Notes", "Break-glass admin. Use the role for daily work."),
+        ("Tags", "aws admin "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    add_custom_field(harness, "Email", "Support contact", "cloud@example.com");
+    add_custom_field(harness, "Date", "Audit date", "2027-01-15");
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-cloud-{theme_name}"),
     );
     harness.get_by_label("Cancel").click();
     harness.run();
