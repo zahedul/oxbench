@@ -184,8 +184,14 @@ for a few seconds, which puts the item back as it was (or removes it, if it was 
 **Settings.** The gear next to **Lock now** opens the vault's settings:
 
 - **Change master password** asks for the current password, then the new one twice. Your items
-  are re-encrypted with the new password; your recovery key keeps working.
+  are re-encrypted with the new password; your recovery key keeps working unless you also tick
+  **Also create a new recovery key**.
 - **Auto-lock** turns locking after 5 minutes (and when the window loses focus) on or off.
+- **Recovery key** makes a new key after asking for your password. The new key is shown once and
+  only replaces the old one after you type back its last 4 characters; **Cancel** keeps the old
+  password and key.
+- **Backup and export** saves a copy of the vault file, still encrypted. It opens with the
+  password and recovery key the vault had when you exported it.
 
 **Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
 unless you have copied something else by then.

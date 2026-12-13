@@ -262,6 +262,23 @@ fn show_settings_menu(ui: &mut egui::Ui, outcome: &mut BrowserOutcome) {
             ) {
                 outcome.open_settings = Some(Section::AutoLock);
             }
+            if show_menu_row(
+                ui,
+                icons::VAULT,
+                "Recovery key",
+                "Create a new one (asks for your password)",
+            ) {
+                outcome.open_settings = Some(Section::RecoveryKey);
+            }
+            ui.separator();
+            if show_menu_row(
+                ui,
+                icons::FILE_TEXT,
+                "Export encrypted backup",
+                "Saves a file only your password can open",
+            ) {
+                outcome.open_settings = Some(Section::Backup);
+            }
             ui.separator();
             if show_menu_row(ui, icons::LOCK, "Lock now", "") {
                 outcome.wants_lock = true;

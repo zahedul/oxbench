@@ -359,10 +359,6 @@ impl UnlockedVault {
     }
 
     /// A new recovery key; the old one stops working at the next `seal`.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the vault settings (issue #8) will offer it")
-    )]
     pub fn replace_recovery_key<R: CryptoRng>(
         &mut self,
         rng: &mut R,

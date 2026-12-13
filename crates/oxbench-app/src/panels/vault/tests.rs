@@ -384,3 +384,87 @@ fn auto_lock_can_be_switched_from_the_settings() {
     harness.get_by_label_contains("Auto-lock is off.");
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+fn open_settings_section(harness: &mut Harness<'_, VaultTool>, menu_item: &str) {
+    harness
+        .get_by_role_and_label(Role::Button, "Vault settings")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, menu_item)
+        .click();
+    harness.run();
+}
+
+/// The new key shown on the settings page, and the last group to type back.
+fn pending_recovery_key(harness: &mut Harness<'_, VaultTool>) -> (String, String) {
+    let page = session(harness).settings.as_ref().unwrap();
+    let key = &page.pending.as_ref().unwrap().recovery_key;
+    (key.grouped().to_string(), key.last_group().to_owned())
+}
+
+fn unlocks_with_recovery_key(folder: &Path, recovery_key: &str) -> bool {
+    let file = std::fs::read(folder.join("vault.oxv")).unwrap();
+    let key = crate::backend::vault::recovery::RecoveryKey::parse(recovery_key).unwrap();
+    crate::backend::vault::sealed::UnlockedVault::unlock_with_recovery_key(&file, &key).is_ok()
+}
+
+#[test]
+fn a_new_recovery_key_replaces_the_old_one_once_confirmed() {
+    let folder = temp_folder("new-recovery-key");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    let old_key = create_vault(&mut harness);
+    open_settings_section(&mut harness, "Recovery key");
+    type_into(&mut harness, "Current password", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Create new recovery key")
+        .click();
+    step_until(&mut harness, |tool| !tool.is_working());
+    harness.run();
+    harness.get_by_label("Save your new recovery key");
+    let (new_key, last_group) = pending_recovery_key(&mut harness);
+    assert!(
+        unlocks_with_recovery_key(&folder, &old_key),
+        "nothing is written before the key is confirmed"
+    );
+
+    type_into(&mut harness, "Confirm the last 4 characters", &last_group);
+    harness
+        .get_by_role_and_label(Role::Button, "Use the new key")
+        .click();
+    harness.run();
+    harness.get_by_label_contains("New recovery key in place.");
+    assert!(unlocks_with_recovery_key(&folder, &new_key));
+    assert!(!unlocks_with_recovery_key(&folder, &old_key));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn cancelling_a_password_and_key_change_keeps_both() {
+    let folder = temp_folder("cancel-key-change");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    let old_key = create_vault(&mut harness);
+    open_password_change(&mut harness);
+    type_into(&mut harness, "Current password", PASSWORD);
+    type_into(&mut harness, "New password", "brand new password");
+    type_into(&mut harness, "Confirm new password", "brand new password");
+    harness
+        .get_by_label("Also create a new recovery key")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Change password")
+        .click();
+    step_until(&mut harness, |tool| !tool.is_working());
+    harness.run();
+    harness.get_by_label("Save your new recovery key");
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    harness.get_by_label_contains("Nothing changed.");
+    assert!(unlocks_with_recovery_key(&folder, &old_key));
+    let file = std::fs::read(folder.join("vault.oxv")).unwrap();
+    assert!(crate::backend::vault::sealed::UnlockedVault::unlock(&file, PASSWORD).is_ok());
+    std::fs::remove_dir_all(&folder).unwrap();
+}

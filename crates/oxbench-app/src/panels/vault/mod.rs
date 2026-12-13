@@ -6,6 +6,7 @@ mod browser;
 mod clipboard;
 mod detail;
 mod editor;
+mod key_changes;
 mod lock_screens;
 mod settings;
 mod setup_wizard;
@@ -29,7 +30,7 @@ use crate::components::status::StatusTone;
 use crate::panels::tool::Tool;
 use browser::Browser;
 use lock_screens::{ResetForm, UnlockForm};
-use settings::{SettingsAction, SettingsPage};
+use settings::SettingsPage;
 use setup_wizard::{RecoveryAction, RecoveryForm, SetupAction, SetupForm};
 
 const AUTO_LOCK_AFTER: Duration = Duration::from_mins(5);
@@ -40,8 +41,8 @@ const LOCK_SHORTCUT: egui::KeyboardShortcut =
 enum KeyJob {
     Created(Result<CreatedVault, VaultError>),
     Opened(Result<OpenedVault, VaultError>),
-    /// The same vault with its password slot rewrapped, once the current password checked out.
-    PasswordChanged(Result<UnlockedVault, VaultError>),
+    /// The vault with a new password or recovery key, once the current password checked out.
+    KeysChanged(Result<key_changes::ChangedKeys, VaultError>),
 }
 
 /// The open vault: its key, what it holds, and how it is being browsed.
@@ -170,80 +171,6 @@ impl VaultTool {
         });
     }
 
-    /// Checks `current` against the file, not the open vault, so a wrong guess can't change it.
-    fn start_password_change(&mut self, ctx: &egui::Context, current: String, new: String) {
-        let file = match self.store.read() {
-            Ok(Some(file)) => file,
-            Ok(None) => {
-                self.notice = Some((
-                    StatusTone::Error,
-                    "The vault file is missing, so the password can't be changed.".to_owned(),
-                ));
-                return;
-            }
-            Err(error) => {
-                self.notice = Some((StatusTone::Error, error.to_string()));
-                return;
-            }
-        };
-        self.notice = None;
-        self.job.start(ctx, move || {
-            let changed = UnlockedVault::unlock(&file, &current).and_then(|mut opened| {
-                opened.vault.change_password(&new, &mut rand::rng())?;
-                Ok(opened.vault)
-            });
-            KeyJob::PasswordChanged(changed)
-        });
-    }
-
-    fn finish_password_change(&mut self, vault: UnlockedVault) {
-        let Screen::Unlocked(session) = &mut self.screen else {
-            return;
-        };
-        let previous = std::mem::replace(&mut session.vault, vault);
-        if let Err(error) = save_session(&self.store, session) {
-            session.vault = previous;
-            self.notice = Some((StatusTone::Error, error));
-            return;
-        }
-        session.settings = None;
-        self.notice = Some((
-            StatusTone::Success,
-            "Password changed. Use the new one from now on; your recovery key still works."
-                .to_owned(),
-        ));
-    }
-
-    fn handle_settings_action(&mut self, action: SettingsAction, ctx: &egui::Context) {
-        match action {
-            SettingsAction::Back => {
-                if let Screen::Unlocked(session) = &mut self.screen {
-                    session.settings = None;
-                }
-                self.notice = None;
-            }
-            SettingsAction::ChangePassword { current, new } => {
-                self.start_password_change(ctx, current, new);
-            }
-            SettingsAction::SetAutoLock(is_on) => {
-                let Screen::Unlocked(session) = &mut self.screen else {
-                    return;
-                };
-                session.contents.settings.should_auto_lock = is_on;
-                let message = if is_on {
-                    "Auto-lock is on."
-                } else {
-                    "Auto-lock is off. Lock the vault yourself when you step away."
-                };
-                self.notice = Some(match save_session(&self.store, session) {
-                    Ok(()) => (StatusTone::Success, message.to_owned()),
-                    Err(error) => (StatusTone::Error, error),
-                });
-                self.last_activity = Instant::now();
-            }
-        }
-    }
-
     /// Picks up a finished key job and moves to the screen it leads to.
     fn finish_job(&mut self) {
         self.job.poll();
@@ -264,8 +191,8 @@ impl VaultTool {
         match result {
             KeyJob::Created(Ok(created)) => self.finish_create(created),
             KeyJob::Opened(Ok(opened)) => self.finish_open(opened),
-            KeyJob::PasswordChanged(Ok(vault)) => self.finish_password_change(vault),
-            KeyJob::PasswordChanged(Err(VaultError::WrongPassword)) => {
+            KeyJob::KeysChanged(Ok(changed)) => self.finish_key_change(changed),
+            KeyJob::KeysChanged(Err(VaultError::WrongPassword)) => {
                 self.notice = Some((
                     StatusTone::Error,
                     "That isn't the current password.".to_owned(),
@@ -273,7 +200,7 @@ impl VaultTool {
             }
             KeyJob::Created(Err(error))
             | KeyJob::Opened(Err(error))
-            | KeyJob::PasswordChanged(Err(error)) => {
+            | KeyJob::KeysChanged(Err(error)) => {
                 self.notice = Some((StatusTone::Error, error.to_string()));
             }
         }

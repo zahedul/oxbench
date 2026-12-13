@@ -663,7 +663,7 @@ fn render_password_change(
         .click();
     harness.run();
     for (label, text) in [
-        ("Current password", "correct horse battery"),
+        ("Current password", "sample vault password"),
         ("New password", "violet-harbor-quiet"),
         ("Confirm new password", "violet-harbor-quiet"),
     ] {
@@ -678,9 +678,51 @@ fn render_password_change(
         &format!("vault-change-password-{theme_name}"),
     );
     harness
+        .get_by_label("Also create a new recovery key")
+        .click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-change-password-key-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Backup and export")
+        .click();
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-backup-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::Button, "Recovery key")
+        .click();
+    harness.run();
+    harness.get_by_label("Current password").focus();
+    harness.run();
+    harness
+        .get_by_label("Current password")
+        .type_text("sample vault password");
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Create new recovery key")
+        .click();
+    wait_for_label(harness, "Save your new recovery key");
+    save_render(harness, output_dir, &format!("vault-new-key-{theme_name}"));
+    harness
         .get_by_role_and_label(Role::Button, "Cancel")
         .click();
     harness.run();
+}
+
+/// Steps the app until `label` shows, for screens that wait on background work.
+fn wait_for_label(harness: &mut Harness<'_, OxbenchApp>, label: &str) {
+    for _ in 0..400 {
+        harness.step();
+        if harness.query_by_label(label).is_some() {
+            harness.run();
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    panic!("{label} never showed");
 }
 
 fn save_render(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, name: &str) {

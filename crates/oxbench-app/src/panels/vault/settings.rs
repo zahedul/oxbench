@@ -1,15 +1,20 @@
 //! Vault settings, as designed: the sections on the left, the chosen one on the right. Changing
-//! the master password asks for the current one first; the slow key work runs in the tool.
+//! the master password or the recovery key asks for the current password first; the slow key
+//! work runs in the tool, and a new recovery key is only kept once the user has typed it back.
 
 use eframe::egui;
 
 use super::lock_screens::{MIN_PASSWORD_CHARS, password_problem};
 use super::setup_wizard::{
-    show_label_row, show_progress_or_notice, show_strength_bar, show_stronger_checklist,
-    show_two_columns, show_warning_box, small_text, tall_button,
+    RecoveryForm, show_key_advice, show_key_and_confirmation, show_label_row,
+    show_progress_or_notice, show_strength_bar, show_stronger_checklist, show_two_columns,
+    show_warning_box, small_text, tall_button,
 };
 use crate::backend::password::check_strength;
+use crate::backend::save_file::SaveOutcome;
 use crate::backend::vault::entries::VaultSettings;
+use crate::backend::vault::recovery::RecoveryKey;
+use crate::backend::vault::sealed::UnlockedVault;
 use crate::components::card::card_frame;
 use crate::components::chip::show_bare_switch;
 use crate::components::icon_button::primary_button;
@@ -30,15 +35,24 @@ const FIELD_GAP: f32 = 8.0;
 pub enum Section {
     MasterPassword,
     AutoLock,
+    RecoveryKey,
+    Backup,
 }
 
 impl Section {
-    const ALL: [Self; 2] = [Self::MasterPassword, Self::AutoLock];
+    const ALL: [Self; 4] = [
+        Self::MasterPassword,
+        Self::AutoLock,
+        Self::RecoveryKey,
+        Self::Backup,
+    ];
 
     const fn label(self) -> &'static str {
         match self {
             Self::MasterPassword => "Master password",
             Self::AutoLock => "Auto-lock",
+            Self::RecoveryKey => "Recovery key",
+            Self::Backup => "Backup and export",
         }
     }
 
@@ -46,6 +60,8 @@ impl Section {
         match self {
             Self::MasterPassword => icons::KEY,
             Self::AutoLock => icons::CLOCK,
+            Self::RecoveryKey => icons::VAULT,
+            Self::Backup => icons::FILE_TEXT,
         }
     }
 }
@@ -57,11 +73,40 @@ pub struct PasswordChangeForm {
     confirmation: String,
     is_current_revealed: bool,
     is_revealed: bool,
+    should_replace_recovery_key: bool,
+}
+
+#[derive(Default)]
+struct KeyRequestForm {
+    password: String,
+    is_revealed: bool,
+}
+
+/// New keys made in memory, waiting for the user to save the new recovery key. Nothing is
+/// written until they type its end back, so leaving keeps the old password and key.
+pub struct PendingKeys {
+    pub vault: UnlockedVault,
+    pub recovery_key: RecoveryKey,
+    pub is_password_changed: bool,
+    form: RecoveryForm,
+}
+
+impl PendingKeys {
+    pub fn new(vault: UnlockedVault, recovery_key: RecoveryKey, is_password_changed: bool) -> Self {
+        Self {
+            vault,
+            recovery_key,
+            is_password_changed,
+            form: RecoveryForm::default(),
+        }
+    }
 }
 
 pub struct SettingsPage {
     section: Section,
     form: PasswordChangeForm,
+    key_request: KeyRequestForm,
+    pub(super) pending: Option<Box<PendingKeys>>,
 }
 
 impl SettingsPage {
@@ -69,13 +114,26 @@ impl SettingsPage {
         Self {
             section,
             form: PasswordChangeForm::default(),
+            key_request: KeyRequestForm::default(),
+            pending: None,
         }
     }
 }
 
 pub enum SettingsAction {
     Back,
-    ChangePassword { current: String, new: String },
+    ChangePassword {
+        current: String,
+        new: String,
+        should_replace_recovery_key: bool,
+    },
+    ReplaceRecoveryKey {
+        password: String,
+    },
+    KeepNewKeys,
+    DiscardNewKeys,
+    SavedKeyFile(SaveOutcome),
+    ExportBackup,
     SetAutoLock(bool),
 }
 
@@ -98,7 +156,8 @@ pub fn show_settings(
             |ui| {
                 card_frame(&palette).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
-                    if show_navigation(ui, &mut page.section, is_working) {
+                    let is_busy = is_working || page.pending.is_some();
+                    if show_navigation(ui, &mut page.section, is_busy) {
                         action = Some(SettingsAction::Back);
                     }
                 });
@@ -110,11 +169,26 @@ pub fn show_settings(
             |ui| {
                 card_frame(&palette).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
-                    let section_action = match page.section {
-                        Section::MasterPassword => {
-                            show_password_change(ui, &mut page.form, item_count, is_working, notice)
+                    let section_action = if let Some(pending) = &mut page.pending {
+                        show_new_recovery_key(ui, pending, notice)
+                    } else {
+                        match page.section {
+                            Section::MasterPassword => show_password_change(
+                                ui,
+                                &mut page.form,
+                                item_count,
+                                is_working,
+                                notice,
+                            ),
+                            Section::AutoLock => show_auto_lock(ui, settings, notice),
+                            Section::RecoveryKey => show_recovery_key_request(
+                                ui,
+                                &mut page.key_request,
+                                is_working,
+                                notice,
+                            ),
+                            Section::Backup => show_backup(ui, item_count, notice),
                         }
-                        Section::AutoLock => show_auto_lock(ui, settings, notice),
                     };
                     if section_action.is_some() {
                         action = section_action;
@@ -282,6 +356,7 @@ fn show_password_change(
         action = Some(SettingsAction::ChangePassword {
             current: form.current.clone(),
             new: form.password.clone(),
+            should_replace_recovery_key: form.should_replace_recovery_key,
         });
     }
     action
@@ -341,6 +416,200 @@ fn show_password_change_fields(ui: &mut egui::Ui, form: &mut PasswordChangeForm)
             palette.error,
         ));
     }
+    ui.add_space(14.0);
+    ui.checkbox(
+        &mut form.should_replace_recovery_key,
+        egui::RichText::new("Also create a new recovery key")
+            .font(text_font(13.5, Weight::Medium))
+            .color(palette.text_strong),
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(26.0);
+        ui.add(
+            egui::Label::new(small_text(
+                "Recommended if you think the old one was seen by someone else. The old key \
+                 stops working.",
+                palette.text_weak,
+            ))
+            .wrap(),
+        );
+    });
+}
+
+fn show_recovery_key_request(
+    ui: &mut egui::Ui,
+    form: &mut KeyRequestForm,
+    is_working: bool,
+    notice: Option<&(StatusTone, String)>,
+) -> Option<SettingsAction> {
+    let mut action = None;
+    show_section_heading(
+        ui,
+        "Recovery key",
+        "Make a new one if you think the old key was seen by someone else.",
+    );
+    show_two_columns(
+        ui,
+        FIELDS_SHARE,
+        form,
+        |ui, form| {
+            let label = show_label_row(ui, "Current password", |_| {});
+            show_secret_field(
+                ui,
+                "vault_key_request_password",
+                &mut form.password,
+                "Current password",
+                &mut form.is_revealed,
+            )
+            .labelled_by(label);
+        },
+        |ui, _| {
+            show_warning_box(
+                ui,
+                Some("The old key stops working."),
+                "You'll see the new one once, and it is kept only after you type back its last \
+                 4 characters.",
+            );
+        },
+    );
+    show_progress_or_notice(ui, is_working, "Making a new recovery key…", notice);
+    ui.add_space((ui.available_height() - FOOTER_HEIGHT).max(16.0));
+    let can_request = !form.password.is_empty() && !is_working;
+    let (is_cancelled, is_requested) = egui::Sides::new().show(
+        ui,
+        |ui| ui.add_enabled(!is_working, tall_button("Cancel")).clicked(),
+        |ui| {
+            let button =
+                primary_button(ui, "Create new recovery key").min_size(egui::vec2(0.0, 40.0));
+            ui.add_enabled(can_request, button).clicked()
+        },
+    );
+    if is_cancelled {
+        action = Some(SettingsAction::Back);
+    }
+    if is_requested {
+        action = Some(SettingsAction::ReplaceRecoveryKey {
+            password: form.password.clone(),
+        });
+    }
+    action
+}
+
+fn show_new_recovery_key(
+    ui: &mut egui::Ui,
+    pending: &mut PendingKeys,
+    notice: Option<&(StatusTone, String)>,
+) -> Option<SettingsAction> {
+    let mut action = None;
+    show_section_heading(
+        ui,
+        "Save your new recovery key",
+        "Do this now. You will not be able to see it again.",
+    );
+    let key = &pending.recovery_key;
+    show_two_columns(
+        ui,
+        FIELDS_SHARE,
+        &mut pending.form,
+        |ui, form| {
+            if let Some(saved) = show_key_and_confirmation(ui, key, form) {
+                action = Some(SettingsAction::SavedKeyFile(saved));
+            }
+        },
+        |ui, _| show_key_advice(ui),
+    );
+    show_progress_or_notice(ui, false, "", notice);
+    ui.add_space((ui.available_height() - FOOTER_HEIGHT).max(16.0));
+    let can_keep = pending.form.is_confirmed(key);
+    let keep_label = if pending.is_password_changed {
+        "Change password and key"
+    } else {
+        "Use the new key"
+    };
+    let (is_discarded, is_kept) = egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.add(tall_button("Cancel"))
+                .on_hover_text("Leave everything as it was")
+                .clicked()
+        },
+        |ui| {
+            let button = primary_button(ui, keep_label).min_size(egui::vec2(0.0, 40.0));
+            ui.add_enabled(can_keep, button)
+                .on_disabled_hover_text("Type the last 4 characters of the key first")
+                .clicked()
+        },
+    );
+    if is_discarded {
+        action = Some(SettingsAction::DiscardNewKeys);
+    }
+    if is_kept {
+        action = Some(SettingsAction::KeepNewKeys);
+    }
+    action
+}
+
+fn show_backup(
+    ui: &mut egui::Ui,
+    item_count: usize,
+    notice: Option<&(StatusTone, String)>,
+) -> Option<SettingsAction> {
+    let palette = Palette::of(ui);
+    let mut action = None;
+    show_section_heading(
+        ui,
+        "Backup and export",
+        "A copy of the encrypted vault file, to keep somewhere other than this computer.",
+    );
+    let items = if item_count == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{item_count} items")
+    };
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(12)
+        .inner_margin(egui::Margin::symmetric(16, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width().min(560.0));
+            egui::Sides::new().show(
+                ui,
+                |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(
+                            egui::RichText::new("Export encrypted backup")
+                                .font(text_font(14.0, Weight::Semibold))
+                                .color(palette.text_strong),
+                        );
+                        ui.label(small_text(
+                            &format!("{items}, still encrypted. Only your password opens it."),
+                            palette.text_weak,
+                        ));
+                    });
+                },
+                |ui| {
+                    if ui
+                        .add(primary_button(ui, "Export…").min_size(egui::vec2(0.0, 36.0)))
+                        .clicked()
+                    {
+                        action = Some(SettingsAction::ExportBackup);
+                    }
+                },
+            );
+        });
+    ui.add_space(14.0);
+    ui.allocate_ui(egui::vec2(ui.available_width().min(560.0), 0.0), |ui| {
+        show_warning_box(
+            ui,
+            Some("It keeps the password it has today."),
+            "If you change the master password or recovery key later, this copy still opens \
+             with the old ones.",
+        );
+    });
+    show_progress_or_notice(ui, false, "", notice);
+    action
 }
 
 fn show_auto_lock(

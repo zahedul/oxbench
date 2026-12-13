@@ -53,6 +53,15 @@ pub struct RecoveryForm {
     last_group: String,
 }
 
+impl RecoveryForm {
+    /// True once the user has typed back the last group of `key`.
+    pub(super) fn is_confirmed(&self, key: &RecoveryKey) -> bool {
+        self.last_group
+            .trim()
+            .eq_ignore_ascii_case(key.last_group())
+    }
+}
+
 pub enum SetupAction {
     Continue(String),
     Cancel,
@@ -141,10 +150,7 @@ pub fn show_recovery_step(
             |ui, _| show_key_advice(ui),
         );
         ui.add_space(20.0);
-        let is_confirmed = form
-            .last_group
-            .trim()
-            .eq_ignore_ascii_case(key.last_group());
+        let is_confirmed = form.is_confirmed(key);
         let (is_back, is_opened) = egui::Sides::new().show(
             ui,
             |ui| ui.add(tall_button("Back")).clicked(),
@@ -374,7 +380,7 @@ fn show_password_notes(ui: &mut egui::Ui, form: &mut SetupForm) {
 }
 
 /// Returns what happened when the key was saved to a file.
-fn show_key_and_confirmation(
+pub(super) fn show_key_and_confirmation(
     ui: &mut egui::Ui,
     key: &RecoveryKey,
     form: &mut RecoveryForm,
@@ -481,7 +487,7 @@ fn show_key_groups(ui: &mut egui::Ui, key: &RecoveryKey) {
     }
 }
 
-fn show_key_advice(ui: &mut egui::Ui) {
+pub(super) fn show_key_advice(ui: &mut egui::Ui) {
     let palette = Palette::of(ui);
     ui.spacing_mut().item_spacing.y = 10.0;
     show_caps_label(ui, "Where to keep it");
