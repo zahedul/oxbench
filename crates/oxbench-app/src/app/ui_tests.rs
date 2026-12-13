@@ -466,7 +466,7 @@ fn seed_sample_vault(password: &str) {
             item(
                 EntryKind::ApiKey,
                 "Stripe · live",
-                &["Stripe", "sk_live_51Hx9aQ2f8Ke4f2a", "2027-06-30"],
+                &["Stripe", "Secret key", "sk_live_51Hx9aQ2f8Ke4f2a"],
                 &["prod"],
                 12,
             ),

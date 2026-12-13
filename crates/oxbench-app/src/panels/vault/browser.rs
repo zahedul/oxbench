@@ -612,7 +612,7 @@ fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool, is_new: bo
         tile,
         kind_glyph(entry.kind),
         TileSize::Medium,
-        TileTone::Quiet,
+        TileTone::Tinted,
         &palette,
     );
     let text_left = tile.right() + 12.0;

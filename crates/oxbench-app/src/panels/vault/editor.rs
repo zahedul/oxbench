@@ -616,7 +616,7 @@ fn show_type_row(ui: &mut egui::Ui, kind: EntryKind, is_selected: bool) -> bool 
     let (tile_fill, icon_color) = if is_selected {
         (palette.accent, palette.on_accent)
     } else {
-        (palette.tile, palette.tile_text)
+        (palette.accent_soft, palette.accent_text)
     };
     painter.rect_filled(tile, 8, tile_fill);
     painter.text(
