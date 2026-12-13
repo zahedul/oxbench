@@ -7,15 +7,14 @@ use eframe::egui;
 
 use super::browser::kind_glyph;
 use super::clipboard::copy_secret;
+use super::custom_fields::{self, CustomFields};
 use super::env_table::{ENV_FORMATS, count_variables, show_env_table};
 use super::note_editor::show_note_editor;
 use super::setup_wizard::show_strength_bar;
 use crate::backend::password::{PasswordSpec, check_strength, generate_password};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
 use crate::components::card::card_frame;
-use crate::components::icon_button::{
-    ICON_BUTTON_SIZE, icon_label_button, primary_button, show_icon_button,
-};
+use crate::components::icon_button::{icon_label_button, primary_button, show_icon_button};
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
 use crate::style::layout::{SIDE_LIST_FROM, STACK_FIELDS_BELOW};
@@ -272,6 +271,7 @@ pub struct Draft {
     revealed: HashSet<usize>,
     /// Env file values shown in plain text, by their place in the table.
     revealed_variables: HashSet<usize>,
+    custom_fields: CustomFields,
     is_confirming_delete: bool,
 }
 
@@ -292,6 +292,7 @@ impl Draft {
             is_new: true,
             revealed: HashSet::new(),
             revealed_variables: HashSet::new(),
+            custom_fields: CustomFields::default(),
             is_confirming_delete: false,
         };
         draft.fill_layout_fields();
@@ -305,6 +306,7 @@ impl Draft {
             is_new: false,
             revealed: HashSet::new(),
             revealed_variables: HashSet::new(),
+            custom_fields: CustomFields::default(),
             is_confirming_delete: false,
         };
         draft.fill_layout_fields();
@@ -317,11 +319,9 @@ impl Draft {
         let kind = self.entry.kind;
         for cell in field_cells(kind) {
             let index = self.field_index(cell.label).unwrap_or_else(|| {
-                self.entry.fields.push(Field {
-                    label: cell.label.to_owned(),
-                    value: String::new(),
-                    is_secret: is_secret_input(cell, kind),
-                });
+                self.entry
+                    .fields
+                    .push(Field::new(cell.label, is_secret_input(cell, kind)));
                 self.entry.fields.len() - 1
             });
             if let Input::Choice(options) = cell.input {
@@ -358,6 +358,15 @@ impl Draft {
         }
         self.revealed.clear();
         self.fill_layout_fields();
+    }
+
+    /// Two fields of the item share a name, so the custom one must be renamed first.
+    fn has_duplicate_labels(&self) -> bool {
+        let template_labels: Vec<&str> = field_cells(self.entry.kind)
+            .map(|cell| cell.label)
+            .collect();
+        let custom = custom_fields::custom_indices(&self.entry.fields, &template_labels);
+        !custom_fields::duplicate_labels(&self.entry.fields, &custom).is_empty()
     }
 
     fn missing_required(&self) -> bool {
@@ -1293,117 +1302,21 @@ fn show_tag_chip(ui: &mut egui::Ui, tag: &str) -> egui::Response {
 }
 
 /// Fields beyond the type's own: added with + Text, + Secret, + URL or + Date.
-/// A row's delete button, centred on an input-height row.
-fn show_row_delete(ui: &mut egui::Ui, caption: &str) -> bool {
-    let row_height = ui.spacing().interact_size.y;
-    ui.vertical(|ui| {
-        ui.add_space((row_height - ICON_BUTTON_SIZE) / 2.0);
-        show_icon_button(ui, icons::TRASH, caption).clicked()
-    })
-    .inner
-}
-
 fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
-    let palette = Palette::of(ui);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.label(
-            egui::RichText::new("Custom fields")
-                .font(text_font(13.0, Weight::Semibold))
-                .color(palette.text_strong),
-        );
-        for (caption, label, is_secret) in [
-            ("+ Text", "", false),
-            ("+ Secret", "", true),
-            ("+ URL", "URL", false),
-            ("+ Date", "Date", false),
-        ] {
-            if ui.button(caption).clicked() {
-                draft.entry.fields.push(Field {
-                    label: label.to_owned(),
-                    value: String::new(),
-                    is_secret,
-                });
-            }
-        }
-    });
-    let layout_labels: Vec<&str> = field_cells(draft.entry.kind)
+    let template_labels: Vec<&str> = field_cells(draft.entry.kind)
         .map(|cell| cell.label)
         .collect();
-    let custom: Vec<usize> = (0..draft.entry.fields.len())
-        .filter(|index| !layout_labels.contains(&draft.entry.fields[*index].label.as_str()))
-        .collect();
-    let mut removed = None;
-    for index in custom {
-        ui.add_space(8.0);
-        let is_revealed = draft.revealed.contains(&index);
-        let mut is_toggled = false;
-        ui.horizontal_top(|ui| {
-            let field = &mut draft.entry.fields[index];
-            let label_width = 180.0;
-            let label = ui.add(
-                egui::TextEdit::singleline(&mut field.label)
-                    .align(egui::Align2::LEFT_CENTER)
-                    .id_salt(("vault_item_custom_label", index))
-                    .hint_text("Label")
-                    .desired_width(label_width),
-            );
-            let value_width = (ui.available_width() - 44.0).max(80.0);
-            ui.allocate_ui(
-                egui::vec2(value_width, ui.spacing().interact_size.y),
-                |ui| {
-                    ui.set_width(value_width);
-                    if field.is_secret {
-                        show_secret_input(
-                            ui,
-                            ("vault_item_field", index),
-                            &mut field.value,
-                            is_revealed,
-                            false,
-                            "Secret value",
-                            &mut is_toggled,
-                        )
-                        .labelled_by(label.id);
-                    } else {
-                        let hint = match field.label.as_str() {
-                            "URL" => "https://…",
-                            "Date" => "YYYY-MM-DD",
-                            _ => "Value",
-                        };
-                        show_text_input(
-                            ui,
-                            ("vault_item_field", index),
-                            &mut field.value,
-                            hint,
-                            true,
-                        )
-                        .labelled_by(label.id);
-                    }
-                },
-            );
-            let caption = if field.label.is_empty() {
-                "Remove this field".to_owned()
-            } else {
-                format!("Remove {}", field.label)
-            };
-            let is_removed = show_row_delete(ui, &caption);
-            if is_removed {
-                removed = Some(index);
-            }
-        });
-        if is_toggled {
-            toggle(&mut draft.revealed, index);
-        }
-    }
-    if let Some(index) = removed {
-        draft.entry.fields.remove(index);
-        draft.revealed.clear();
-    }
+    custom_fields::show_custom_fields(
+        ui,
+        &mut draft.entry.fields,
+        &template_labels,
+        &mut draft.custom_fields,
+    );
 }
 
 fn show_footer(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
     let palette = Palette::of(ui);
-    let can_save = !draft.missing_required();
+    let can_save = !draft.missing_required() && !draft.has_duplicate_labels();
     let mut action = None;
     if ui.input_mut(|input| input.consume_shortcut(&SAVE_SHORTCUT)) && can_save {
         action = Some(EditorAction::Save(draft.finished()));

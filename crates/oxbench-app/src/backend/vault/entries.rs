@@ -122,11 +122,84 @@ impl EntryKind {
     }
 }
 
+/// What a custom field holds, which decides how it is typed in and shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    #[default]
+    Text,
+    Secret,
+    Url,
+    Email,
+    Date,
+    Note,
+}
+
+impl FieldKind {
+    pub const ALL: [Self; 6] = [
+        Self::Text,
+        Self::Secret,
+        Self::Url,
+        Self::Email,
+        Self::Date,
+        Self::Note,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text",
+            Self::Secret => "Secret",
+            Self::Url => "URL",
+            Self::Email => "Email",
+            Self::Date => "Date",
+            Self::Note => "Note",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Field {
     pub label: String,
     pub value: String,
     pub is_secret: bool,
+    /// Fields saved before custom fields had types read as Text, or as Secret when hidden.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub kind: FieldKind,
+}
+
+impl Field {
+    pub fn new(label: &str, is_secret: bool) -> Self {
+        Self {
+            label: label.to_owned(),
+            value: String::new(),
+            is_secret,
+            kind: if is_secret {
+                FieldKind::Secret
+            } else {
+                FieldKind::Text
+            },
+        }
+    }
+
+    /// An empty, unnamed custom field of `kind`.
+    pub fn custom(kind: FieldKind) -> Self {
+        Self {
+            label: String::new(),
+            value: String::new(),
+            is_secret: kind == FieldKind::Secret,
+            kind,
+        }
+    }
+
+    /// The field's type, counting a hidden field from before types existed as Secret.
+    pub fn kind(&self) -> FieldKind {
+        if self.is_secret {
+            FieldKind::Secret
+        } else {
+            self.kind
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,11 +242,7 @@ impl Entry {
             fields: kind
                 .template()
                 .iter()
-                .map(|(label, is_secret)| Field {
-                    label: (*label).to_owned(),
-                    value: String::new(),
-                    is_secret: *is_secret,
-                })
+                .map(|(label, is_secret)| Field::new(label, *is_secret))
                 .collect(),
             tags: Vec::new(),
             notes: String::new(),

@@ -636,6 +636,22 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     harness.run();
 }
 
+/// Adds a custom field of `kind` from the Add field menu, fills it and keeps it with Enter.
+fn add_custom_field(harness: &mut Harness<'_, OxbenchApp>, kind: &str, name: &str, value: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label_contains("Add field").scroll_to_me();
+    harness.run();
+    harness.get_by_label_contains("Add field").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::MenuItem, kind).click();
+    harness.run();
+    type_into_last(harness, "Field name", name);
+    type_into_last(harness, name, value);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
 fn type_into_last(harness: &mut Harness<'_, OxbenchApp>, label: &str, text: &str) {
     harness.query_all_by_label(label).last().unwrap().focus();
     harness.run();
@@ -737,18 +753,32 @@ fn render_new_database_item(
     harness.get_by_role_and_label(Role::Button, "Prod").click();
     harness.run();
     save_render(harness, output_dir, &format!("vault-new-item-{theme_name}"));
-    harness.get_by_label("+ Secret").scroll_to_me();
+    add_custom_field(harness, "Email", "Support contact", "ops@example.com");
+    add_custom_field(harness, "Secret", "Recovery PIN", "482913");
+    harness.get_by_label_contains("Add field").click();
     harness.run();
-    harness.get_by_label("+ Secret").click();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-add-field-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Text")
+        .click();
     harness.run();
-    harness.get_by_label("+ Secret").scroll_to_me();
+    type_into_last(harness, "Field name", "support contact");
+    harness.get_by_label("Show Recovery PIN").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Show Recovery PIN").click();
+    harness.run();
+    harness.get_by_label("Recovery PIN").scroll_to_me();
     harness.run();
     save_render(
         harness,
         output_dir,
         &format!("vault-new-item-lower-{theme_name}"),
     );
-    harness.get_by_label("Remove this field").click();
+    harness.get_by_label("Remove support contact").click();
     harness.run();
     harness.get_by_label_contains("Save to vault").click();
     harness.run();

@@ -4,6 +4,7 @@
 
 mod browser;
 mod clipboard;
+mod custom_fields;
 mod detail;
 mod editor;
 mod env_table;

@@ -184,7 +184,10 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
   copies the real password.
 - **Notes** take Markdown, and the item's page shows them formatted. Links open in your browser.
 - **Tags** filter the list. Type a tag and press Enter, a comma or a space.
-- **Custom fields** (+ Text, + Secret, + URL, + Date) hold anything the type has no field for.
+- **Custom fields** hold anything the type has no field for. Click **Add field** and choose
+  Text, Secret, URL, Email, Date or Note, name it, fill it in and press Enter (Esc drops a new
+  one). Drag the dots on the left to reorder. Two fields can't share a name: the second is
+  flagged until you rename it. A revealed secret hides itself again after 10 seconds.
 
 After you save, the item opens with a **New** badge, and a message at the bottom offers **Undo**
 for a few seconds, which puts the item back as it was (or removes it, if it was new).
