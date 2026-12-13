@@ -675,28 +675,30 @@ fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
         .labelled_by(label);
         return;
     }
-    let cells = [0.62_f32, 0.38];
-    show_row(
-        ui,
-        &cells,
-        |share| *share,
-        |ui, share| {
-            if *share > 0.5 {
-                let label = show_caption(ui, "Name", true, |_| {});
-                show_text_input(
-                    ui,
-                    "vault_item_name",
-                    &mut draft.entry.name,
-                    name_hint(draft.entry.kind),
-                    false,
-                )
-                .labelled_by(label);
-            } else {
-                show_caption(ui, "Environment", false, |_| {});
-                show_environment_switch(ui, &mut draft.entry.tags);
-            }
-        },
-    );
+    let spacing = ui.spacing().item_spacing;
+    let name_width = ui.available_width() - ENVIRONMENT_SWITCH_WIDTH - CELL_GAP;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = CELL_GAP;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = spacing;
+            ui.set_width(name_width.floor());
+            let label = show_caption(ui, "Name", true, |_| {});
+            show_text_input(
+                ui,
+                "vault_item_name",
+                &mut draft.entry.name,
+                name_hint(draft.entry.kind),
+                false,
+            )
+            .labelled_by(label);
+        });
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing = spacing;
+            ui.set_width(ENVIRONMENT_SWITCH_WIDTH);
+            show_caption(ui, "Environment", false, |_| {});
+            show_environment_switch(ui, &mut draft.entry.tags);
+        });
+    });
 }
 
 fn name_hint(kind: EntryKind) -> &'static str {
@@ -734,6 +736,13 @@ fn show_text_input(
     )
 }
 
+const SEGMENT_WIDTH: f32 = 64.0;
+const SEGMENT_GAP: f32 = 2.0;
+const SWITCH_INSET: u8 = 3;
+/// Three segments, the gaps between them and the inset around them.
+const ENVIRONMENT_SWITCH_WIDTH: f32 =
+    3.0 * SEGMENT_WIDTH + 2.0 * SEGMENT_GAP + 2.0 * SWITCH_INSET as f32;
+
 fn show_environment_switch(ui: &mut egui::Ui, tags: &mut Vec<String>) {
     let palette = Palette::of(ui);
     let current = tags
@@ -742,16 +751,20 @@ fn show_environment_switch(ui: &mut egui::Ui, tags: &mut Vec<String>) {
     egui::Frame::new()
         .fill(palette.tile)
         .corner_radius(10)
-        .inner_margin(egui::Margin::same(3))
+        .inner_margin(egui::Margin::same(SWITCH_INSET.cast_signed()))
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let width = (ui.available_width() - 4.0) / 3.0;
+            ui.spacing_mut().item_spacing.x = SEGMENT_GAP;
+            // As tall as the Name input beside it.
+            let height = ui.spacing().interact_size.y - 2.0 * f32::from(SWITCH_INSET);
+            ui.spacing_mut().interact_size.y = height;
             ui.horizontal(|ui| {
                 for (environment, caption) in ENVIRONMENTS.iter().zip(["Dev", "Staging", "Prod"]) {
                     let is_selected =
                         current.is_some_and(|index| tags[index].as_str() == *environment);
-                    let (rect, response) =
-                        ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
+                    let (rect, response) = ui.allocate_exact_size(
+                        egui::vec2(SEGMENT_WIDTH, height),
+                        egui::Sense::click(),
+                    );
                     response.widget_info(|| {
                         egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, caption)
                     });
