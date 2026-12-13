@@ -15,7 +15,9 @@ use crate::style::palette::Palette;
 const COLUMN_WIDTH: f32 = 440.0;
 const WIDE_COLUMN_WIDTH: f32 = 560.0;
 const LOCK_TILE_SIDE: f32 = 56.0;
-const BUTTON_HEIGHT: f32 = 38.0;
+const BUTTON_HEIGHT: f32 = 44.0;
+const FIELD_HEIGHT: f32 = 44.0;
+const MIN_TOP_SPACE: f32 = 24.0;
 const BUTTON_GAP: f32 = 8.0;
 const RECOVERY_BUTTON_WIDTH: f32 = 150.0;
 
@@ -73,7 +75,7 @@ pub fn show_locked(
         }
         let is_submitted =
             field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        ui.add_space(14.0);
+        ui.add_space(18.0);
         let can_unlock = !form.password.is_empty() && !is_working;
         let (is_unlock_clicked, is_forgot_clicked) = show_unlock_buttons(ui, can_unlock);
         if (is_unlock_clicked || is_submitted) && can_unlock {
@@ -84,7 +86,7 @@ pub fn show_locked(
         }
         show_progress_or_notice(ui, is_working, "Unlocking…", notice);
         show_security_pills(ui);
-        ui.add_space(14.0);
+        ui.add_space(20.0);
         show_explanation(
             ui,
             "Forgot it? Only your recovery key can restore the vault. Oxbench cannot reset it.",
@@ -183,17 +185,30 @@ fn show_centered_column(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce
         .id_salt("vault_lock_screen")
         .auto_shrink(false)
         .show(ui, |ui| {
-            let top_space = (ui.available_height() * 0.12).clamp(12.0, 90.0);
+            // egui learns the column's height only by drawing it, so centre on last frame's.
+            let height_id = ui.scope_id().with("lock_column_height");
+            let last_height: f32 = ui.data(|data| data.get_temp(height_id)).unwrap_or(0.0);
+            let top_space = ((ui.available_height() - last_height) / 2.0).max(MIN_TOP_SPACE);
             ui.add_space(top_space);
             let width = width.min(ui.available_width());
             let left = ((ui.available_width() - width) / 2.0).max(0.0);
-            ui.horizontal(|ui| {
-                ui.add_space(left);
-                ui.vertical(|ui| {
-                    ui.set_width(width);
-                    add_contents(ui);
-                });
-            });
+            let height = ui
+                .horizontal(|ui| {
+                    ui.add_space(left);
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
+                        add_contents(ui);
+                    })
+                    .response
+                    .rect
+                    .height()
+                })
+                .inner;
+            if (height - last_height).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(height_id, height));
+                ui.ctx().request_repaint();
+            }
         });
 }
 
@@ -213,7 +228,7 @@ fn show_lock_tile(ui: &mut egui::Ui) {
             palette.accent_text,
         );
     });
-    ui.add_space(14.0);
+    ui.add_space(22.0);
 }
 
 fn show_heading(ui: &mut egui::Ui, text: &str) {
@@ -225,7 +240,7 @@ fn show_heading(ui: &mut egui::Ui, text: &str) {
                 .color(palette.text_strong),
         );
     });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
 }
 
 fn show_explanation(ui: &mut egui::Ui, text: &str) {
@@ -240,7 +255,7 @@ fn show_explanation(ui: &mut egui::Ui, text: &str) {
             .wrap(),
         );
     });
-    ui.add_space(18.0);
+    ui.add_space(26.0);
 }
 
 /// A field's visible label. Returns its id, so the field can be named after it for screen readers.
@@ -251,7 +266,7 @@ fn show_field_label(ui: &mut egui::Ui, text: &str) -> egui::Id {
             .font(text_font(13.0, Weight::Semibold))
             .color(palette.text_strong),
     );
-    ui.add_space(4.0);
+    ui.add_space(6.0);
     label.id
 }
 
@@ -313,7 +328,7 @@ fn show_progress_or_notice(
 }
 
 fn show_security_pills(ui: &mut egui::Ui) {
-    ui.add_space(16.0);
+    ui.add_space(26.0);
     ui.vertical_centered(|ui| {
         ui.horizontal(|ui| {
             // Centres the row: egui can't centre a horizontal layout of unknown width.
