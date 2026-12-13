@@ -23,6 +23,9 @@ const MENU_OPTION_SIZE: egui::Vec2 = egui::vec2(218.0, 48.0);
 pub struct CustomFields {
     /// The row just added, until Enter keeps it or Esc drops it.
     new_field: Option<usize>,
+    /// Fields opened from their chip for editing, by field index. Every other field shows as
+    /// a chip by the header.
+    open: HashSet<usize>,
     /// When each revealed secret was shown, by field index.
     revealed_at: HashMap<usize, Instant>,
 }
@@ -98,15 +101,27 @@ pub fn show_custom_fields(
     state: &mut CustomFields,
 ) {
     let custom = custom_indices(fields, template_labels);
-    if let Some(kind) = show_header(ui, custom.len()) {
+    let duplicates = duplicate_labels(fields, &custom);
+    // A field being added, opened or needing a new name gets a row; the rest are chips.
+    let is_row = |index: &usize| {
+        state.new_field == Some(*index) || state.open.contains(index) || duplicates.contains(index)
+    };
+    let (rows, chips): (Vec<usize>, Vec<usize>) = custom.iter().copied().partition(is_row);
+    let chip_fields: Vec<(usize, &Field)> =
+        chips.iter().map(|&index| (index, &fields[index])).collect();
+    let header = show_header(ui, custom.len(), &chip_fields);
+    if let Some(index) = header.opened {
+        state.open.insert(index);
+        ui.memory_mut(|memory| memory.request_focus(value_id(index)));
+    }
+    if let Some(kind) = header.added {
         fields.push(Field::custom(kind));
         let index = fields.len() - 1;
         state.new_field = Some(index);
-        ui.memory_mut(|memory| memory.request_focus(label_id(ui, index)));
+        ui.memory_mut(|memory| memory.request_focus(label_id(index)));
     }
-    let duplicates = duplicate_labels(fields, &custom);
     let mut change = None;
-    for &index in &custom {
+    for &index in &rows {
         ui.add_space(8.0);
         let is_duplicate = duplicates.contains(&index);
         if let Some(row_change) = show_row(ui, fields, index, is_duplicate, state) {
@@ -117,47 +132,78 @@ pub fn show_custom_fields(
         Some(RowChange::Remove(index)) => {
             fields.remove(index);
             state.revealed_at.clear();
-            state.new_field = state
-                .new_field
-                .filter(|&new| new != index)
-                .map(|new| if new > index { new - 1 } else { new });
+            let shift = |kept: usize| if kept > index { kept - 1 } else { kept };
+            state.new_field = state.new_field.filter(|&new| new != index).map(shift);
+            state.open = state
+                .open
+                .iter()
+                .filter(|&&open| open != index)
+                .map(|&open| shift(open))
+                .collect();
         }
         Some(RowChange::Move { from, to }) if from != to => {
             let field = fields.remove(from);
             fields.insert(to, field);
             state.revealed_at.clear();
             state.new_field = None;
+            state.open.clear();
         }
-        Some(RowChange::Keep) => state.new_field = None,
+        Some(RowChange::Keep(index)) => {
+            state.new_field = None;
+            state.open.remove(&index);
+            state.revealed_at.remove(&index);
+        }
         Some(RowChange::Move { .. }) | None => {}
     }
 }
 
-fn label_id(ui: &egui::Ui, index: usize) -> egui::Id {
-    ui.make_persistent_id(("vault_custom_label", index))
+// Fixed ids rather than ones made from a `ui`: the header asks for focus from the outer `ui`,
+// while the inputs live in each row's nested one.
+fn label_id(index: usize) -> egui::Id {
+    egui::Id::unique(("vault_custom_label", index))
 }
 
-/// "Custom fields", how many there are, and the Add field menu. Returns the type chosen.
-fn show_header(ui: &mut egui::Ui, count: usize) -> Option<FieldKind> {
+fn value_id(index: usize) -> egui::Id {
+    egui::Id::unique(("vault_custom_value", index))
+}
+
+/// What the header was asked for: a field type to add, or a chip opened for editing.
+struct HeaderOutcome {
+    added: Option<FieldKind>,
+    opened: Option<usize>,
+}
+
+/// "Custom fields", how many there are, a chip per closed field, and the Add field menu.
+fn show_header(ui: &mut egui::Ui, count: usize, chips: &[(usize, &Field)]) -> HeaderOutcome {
     let palette = Palette::of(ui);
     let mut chosen = None;
-    egui::Sides::new().show(
+    let mut opened = None;
+    egui::Sides::new().shrink_left().show(
         ui,
         |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.label(
-                egui::RichText::new("Custom fields")
-                    .font(text_font(13.0, Weight::Semibold))
-                    .color(palette.text_strong),
-            );
-            if count > 0 {
-                show_count_badge(ui, count);
-            }
-            ui.label(
-                egui::RichText::new("Anything that does not fit the fields above")
-                    .font(text_font(12.0, Weight::Regular))
-                    .color(palette.text_weak),
-            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
+                ui.label(
+                    egui::RichText::new("Custom fields")
+                        .font(text_font(13.0, Weight::Semibold))
+                        .color(palette.text_strong),
+                );
+                if count > 0 {
+                    show_count_badge(ui, count);
+                }
+                if count == 0 {
+                    ui.label(
+                        egui::RichText::new("Anything that does not fit the fields above")
+                            .font(text_font(12.0, Weight::Regular))
+                            .color(palette.text_weak),
+                    );
+                }
+                for &(index, field) in chips {
+                    if show_field_chip(ui, field).clicked() {
+                        opened = Some(index);
+                    }
+                }
+            });
         },
         |ui| {
             let mut caption = egui::text::LayoutJob::default();
@@ -187,7 +233,58 @@ fn show_header(ui: &mut egui::Ui, count: usize) -> Option<FieldKind> {
                 .show(|ui| chosen = show_type_menu(ui));
         },
     );
-    chosen
+    HeaderOutcome {
+        added: chosen,
+        opened,
+    }
+}
+
+/// A closed field: its type's icon and its name. Clicking opens its row.
+fn show_field_chip(ui: &mut egui::Ui, field: &Field) -> egui::Response {
+    let palette = Palette::of(ui);
+    let name = match field.label.trim() {
+        "" => "Unnamed field",
+        name => name,
+    };
+    let painter = ui.painter();
+    let icon = painter.layout_no_wrap(
+        kind_icon(field.kind()).to_owned(),
+        icon_font(12.0),
+        palette.text_weak,
+    );
+    let text = painter.layout_no_wrap(
+        name.to_owned(),
+        text_font(12.0, Weight::Semibold),
+        palette.text_strong,
+    );
+    let (padding, gap) = (8.0, 6.0);
+    let width = padding * 2.0 + icon.size().x + gap + text.size().x;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let fill = if response.hovered() {
+        palette.hover_tint
+    } else {
+        palette.tile
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6, fill);
+    let icon_size = icon.size();
+    painter.galley(
+        egui::pos2(rect.left() + padding, rect.center().y - icon_size.y / 2.0),
+        icon,
+        palette.text_weak,
+    );
+    painter.galley(
+        egui::pos2(
+            rect.left() + padding + icon_size.x + gap,
+            rect.center().y - text.size().y / 2.0,
+        ),
+        text,
+        palette.text_strong,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(format!("Edit {name}"))
 }
 
 fn show_count_badge(ui: &mut egui::Ui, count: usize) {
@@ -288,8 +385,8 @@ enum RowChange {
         from: usize,
         to: usize,
     },
-    /// Enter was pressed in the new row.
-    Keep,
+    /// Enter was pressed in the row, which folds it back into a chip.
+    Keep(usize),
 }
 
 /// One field's row, then any warning or hint under it.
@@ -330,7 +427,7 @@ fn show_row(
             change = match row.action {
                 Some(RowAction::Remove) => Some(RowChange::Remove(index)),
                 Some(RowAction::Cancel) if is_new => Some(RowChange::Remove(index)),
-                Some(RowAction::Keep) if is_new => Some(RowChange::Keep),
+                Some(RowAction::Keep) => Some(RowChange::Keep(index)),
                 _ => None,
             };
         });
@@ -438,7 +535,7 @@ fn show_row_contents(
         .on_hover_text("Drag to reorder");
         let label = ui.add(
             egui::TextEdit::singleline(&mut field.label)
-                .id(label_id(ui, index))
+                .id(label_id(index))
                 .frame(egui::Frame::NONE)
                 .font(text_font(13.0, Weight::Semibold))
                 .hint_text("Field name")
@@ -502,7 +599,7 @@ fn show_value_input(
     reveal_left: Option<Duration>,
     width: f32,
 ) -> egui::Response {
-    let id_salt = ("vault_item_field", index);
+    let id = value_id(index);
     let input = if kind == FieldKind::Note {
         egui::TextEdit::multiline(&mut field.value).desired_rows(2)
     } else {
@@ -512,7 +609,7 @@ fn show_value_input(
     };
     ui.add(
         input
-            .id_salt(id_salt)
+            .id(id)
             .frame(egui::Frame::NONE)
             .hint_text(value_hint(kind))
             .align(egui::Align2::LEFT_CENTER)

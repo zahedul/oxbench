@@ -659,6 +659,7 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     }
     harness.run();
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
+    render_api_key(harness, output_dir, theme_name);
     render_note_and_env_file(harness, output_dir, theme_name);
     render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
@@ -689,6 +690,68 @@ fn type_into_last(harness: &mut Harness<'_, OxbenchApp>, label: &str, text: &str
         .last()
         .unwrap()
         .type_text(text);
+    harness.run();
+}
+
+/// A new API key, filled in like its design, with two custom fields folded into chips.
+fn render_api_key(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "API key")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Name", "Payments API key"),
+        ("Service", "Stripe"),
+        ("API key", "sk_live_51HxQ2eKz8a9bQ"),
+        ("Base URL", "https://api.stripe.com/v1"),
+        ("Expires", "2027-03-01"),
+        ("Scopes", "charges:write customers:read "),
+        ("Notes", "Used by the billing service only."),
+        ("Tags", "billing "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    add_custom_field(harness, "Email", "Support contact", "billing@example.com");
+    add_custom_field(harness, "Date", "Audit date", "2027-01-15");
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-api-key-{theme_name}"),
+    );
+    harness.get_by_label_contains("Add field").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-api-key-lower-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Support contact")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Support contact")
+            .is_some(),
+        "clicking a custom field's chip opens its row"
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Support contact")
+            .is_none(),
+        "Enter folds the row back into its chip"
+    );
+    harness.get_by_label("Cancel").click();
     harness.run();
 }
 
@@ -796,6 +859,10 @@ fn render_new_database_item(
         .click();
     harness.run();
     type_into_last(harness, "Field name", "support contact");
+    harness
+        .get_by_role_and_label(Role::Button, "Recovery PIN")
+        .click();
+    harness.run();
     harness.get_by_label("Show Recovery PIN").scroll_to_me();
     harness.run();
     harness.get_by_label("Show Recovery PIN").click();

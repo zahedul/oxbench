@@ -15,6 +15,7 @@ use crate::backend::password::{PasswordSpec, check_strength, generate_password};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
 use crate::components::card::card_frame;
 use crate::components::icon_button::{icon_label_button, primary_button, show_icon_button};
+use crate::panels::saved_clips::read_clipboard_text;
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
 use crate::style::layout::{SIDE_LIST_FROM, STACK_FIELDS_BELOW};
@@ -56,8 +57,10 @@ enum Input {
     Text,
     Mono,
     Secret {
-        can_generate: bool,
+        action: SecretAction,
     },
+    /// Short values as removable chips, stored comma-separated, such as an API key's scopes.
+    Chips,
     Multiline {
         is_mono: bool,
     },
@@ -70,9 +73,22 @@ enum Input {
     ConnectionString,
 }
 
+/// The button a secret input has beside its eye.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SecretAction {
+    None,
+    /// Fills in a random password, for passwords the user picks.
+    Generate,
+    /// Fills in the clipboard's text, for keys copied from a provider's dashboard.
+    Paste,
+}
+
 #[derive(Clone, Copy)]
 struct Cell {
+    /// The name the field is stored under.
     label: &'static str,
+    /// What the form calls it, when that differs from the stored name.
+    caption: &'static str,
     input: Input,
     /// The share of the row's width, from 0 to 1.
     share: f32,
@@ -83,6 +99,7 @@ struct Cell {
 const fn cell(label: &'static str, input: Input, share: f32, hint: &'static str) -> Cell {
     Cell {
         label,
+        caption: label,
         input,
         share,
         is_required: false,
@@ -97,10 +114,30 @@ const fn required(label: &'static str, input: Input, share: f32, hint: &'static 
     }
 }
 
-const GENERATED_SECRET: Input = Input::Secret { can_generate: true };
-const SECRET: Input = Input::Secret {
-    can_generate: false,
+impl Cell {
+    /// Shown as `caption` while stored as `label`, so renaming a field on the form leaves
+    /// items saved under the old name intact.
+    const fn titled(self, caption: &'static str) -> Self {
+        Self { caption, ..self }
+    }
+}
+
+const GENERATED_SECRET: Input = Input::Secret {
+    action: SecretAction::Generate,
 };
+const SECRET: Input = Input::Secret {
+    action: SecretAction::None,
+};
+const PASTED_SECRET: Input = Input::Secret {
+    action: SecretAction::Paste,
+};
+const KEY_TYPES: &[&str] = &[
+    "Secret key",
+    "Publishable key",
+    "Restricted key",
+    "Access token",
+    "Other",
+];
 const MONO_LINES: Input = Input::Multiline { is_mono: true };
 
 /// The rows of fields for each kind, below the name and above the notes.
@@ -125,10 +162,15 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[
                     &[
-                        cell("Service", Input::Text, 0.6, "Stripe"),
-                        cell("Expires", Input::Mono, 0.4, "2027-06-30"),
+                        required("Service", Input::Text, 0.5, "Stripe"),
+                        cell("Key type", Input::Choice(KEY_TYPES), 0.5, ""),
                     ],
-                    &[required("Key", SECRET, 1.0, "")],
+                    &[required("Key", PASTED_SECRET, 1.0, "").titled("API key")],
+                    &[
+                        cell("Base URL", Input::Mono, 0.5, "https://api.example.com/v1"),
+                        cell("Expires", Input::Mono, 0.5, "YYYY-MM-DD"),
+                    ],
+                    &[cell("Scopes", Input::Chips, 1.0, "Add a scope")],
                 ]
             }
         }
@@ -919,39 +961,16 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
     let is_secret = draft.entry.fields[index].is_secret;
     let is_revealed = draft.revealed.contains(&index);
     match cell.input {
-        Input::Secret { can_generate } => {
-            let label = show_caption(ui, cell.label, cell.is_required, |ui| {
-                note(ui, "Hidden by default");
-            });
-            let mut is_toggled = false;
-            let field = &mut draft.entry.fields[index];
-            let response = show_secret_input(
-                ui,
-                ("vault_item_field", index),
-                &mut field.value,
-                is_revealed,
-                can_generate,
-                "",
-                &mut is_toggled,
-            );
-            response.labelled_by(label);
-            if is_toggled {
-                toggle(&mut draft.revealed, index);
-            }
-            if can_generate && !field.value.is_empty() {
-                ui.add_space(2.0);
-                show_strength_bar(ui, &check_strength(&field.value));
-            }
-        }
+        Input::Secret { action } => show_secret_cell(ui, draft, index, cell, action),
         Input::Multiline { is_mono } => {
-            let label = show_caption(ui, cell.label, cell.is_required, |ui| {
+            let label = show_caption(ui, cell.caption, cell.is_required, |ui| {
                 if !is_secret {
                     return;
                 }
                 let (icon, caption) = if is_revealed {
-                    (icons::EYE_SLASH, format!("Hide {}", cell.label))
+                    (icons::EYE_SLASH, format!("Hide {}", cell.caption))
                 } else {
-                    (icons::EYE, format!("Show {}", cell.label))
+                    (icons::EYE, format!("Show {}", cell.caption))
                 };
                 if show_icon_button(ui, icon, &caption).clicked() {
                     toggle(&mut draft.revealed, index);
@@ -974,7 +993,7 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
             .labelled_by(label);
         }
         Input::Choice(options) => {
-            let label = show_caption(ui, cell.label, cell.is_required, |_| {});
+            let label = show_caption(ui, cell.caption, cell.is_required, |_| {});
             let field = &mut draft.entry.fields[index];
             egui::ComboBox::from_id_salt(("vault_item_choice", index))
                 .selected_text(field.value.clone())
@@ -988,8 +1007,18 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
                 .response
                 .labelled_by(label);
         }
+        Input::Chips => {
+            let label = show_caption(ui, cell.caption, cell.is_required, |_| {});
+            show_chip_input(
+                ui,
+                ("vault_item_field", index),
+                &mut draft.entry.fields[index].value,
+                cell.hint,
+                label,
+            );
+        }
         Input::Text | Input::Mono => {
-            let label = show_caption(ui, cell.label, cell.is_required, |_| {});
+            let label = show_caption(ui, cell.caption, cell.is_required, |_| {});
             show_text_input(
                 ui,
                 ("vault_item_field", index),
@@ -1000,7 +1029,7 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
             .labelled_by(label);
         }
         Input::MarkdownNote => {
-            let label = show_caption(ui, cell.label, cell.is_required, |ui| {
+            let label = show_caption(ui, cell.caption, cell.is_required, |ui| {
                 note(ui, "Encrypted like everything else");
             });
             show_note_editor(
@@ -1028,7 +1057,7 @@ fn show_env_cell(
         .unwrap_or(ENV_FORMATS[0])
         .to_owned();
     let count = count_variables(&draft.entry.fields[index].value);
-    show_caption(ui, cell.label, cell.is_required, |ui| {
+    show_caption(ui, cell.caption, cell.is_required, |ui| {
         let in_file = if count == 1 {
             "1 in this file".to_owned()
         } else {
@@ -1044,6 +1073,38 @@ fn show_env_cell(
     )
 }
 
+fn show_secret_cell(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    index: usize,
+    cell: &Cell,
+    action: SecretAction,
+) {
+    let is_revealed = draft.revealed.contains(&index);
+    let label = show_caption(ui, cell.caption, cell.is_required, |ui| {
+        note(ui, "Hidden by default");
+    });
+    let mut is_toggled = false;
+    let field = &mut draft.entry.fields[index];
+    let response = show_secret_input(
+        ui,
+        ("vault_item_field", index),
+        &mut field.value,
+        is_revealed,
+        action,
+        "",
+        &mut is_toggled,
+    );
+    response.labelled_by(label);
+    if is_toggled {
+        toggle(&mut draft.revealed, index);
+    }
+    if action == SecretAction::Generate && !field.value.is_empty() {
+        ui.add_space(2.0);
+        show_strength_bar(ui, &check_strength(&field.value));
+    }
+}
+
 fn toggle(set: &mut HashSet<usize>, index: usize) {
     if !set.remove(&index) {
         set.insert(index);
@@ -1056,7 +1117,7 @@ fn show_secret_input(
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     value: &mut String,
     is_revealed: bool,
-    can_generate: bool,
+    action: SecretAction,
     hint: &str,
     is_toggled: &mut bool,
 ) -> egui::Response {
@@ -1090,7 +1151,7 @@ fn show_secret_input(
         })
         .show(ui, |ui| {
             ui.spacing_mut().interact_size.y = inner_height;
-            let (response, is_generated) = egui::Sides::new().shrink_left().show(
+            let (response, filled) = egui::Sides::new().shrink_left().show(
                 ui,
                 |ui| {
                     ui.add(
@@ -1108,11 +1169,7 @@ fn show_secret_input(
                 },
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let is_generated = can_generate
-                        && ui
-                            .add(icon_label_button(icons::ARROWS_CLOCKWISE, "Generate"))
-                            .on_hover_text("Make a random 24-character password")
-                            .clicked();
+                    let filled = show_secret_action(ui, action);
                     let (icon, caption) = if is_revealed {
                         (icons::EYE_SLASH, "Hide")
                     } else {
@@ -1121,22 +1178,134 @@ fn show_secret_input(
                     if show_icon_button(ui, icon, caption).clicked() {
                         *is_toggled = true;
                     }
-                    is_generated
+                    filled
                 },
             );
-            if is_generated {
-                let spec = PasswordSpec {
-                    length: GENERATED_LENGTH,
-                    is_excluding_look_alikes: true,
-                    ..PasswordSpec::default()
-                };
-                if let Ok(password) = generate_password(&spec, &mut rand::rng()) {
-                    *value = password;
-                }
+            if let Some(filled) = filled {
+                *value = filled;
             }
             response
         })
         .inner
+}
+
+/// The secret input's own button: Generate, Paste or nothing. Returns the new value when one
+/// was made or pasted.
+fn show_secret_action(ui: &mut egui::Ui, action: SecretAction) -> Option<String> {
+    match action {
+        SecretAction::None => None,
+        SecretAction::Generate => {
+            let is_clicked = ui
+                .add(icon_label_button(icons::ARROWS_CLOCKWISE, "Generate"))
+                .on_hover_text("Make a random 24-character password")
+                .clicked();
+            let spec = PasswordSpec {
+                length: GENERATED_LENGTH,
+                is_excluding_look_alikes: true,
+                ..PasswordSpec::default()
+            };
+            is_clicked
+                .then(|| generate_password(&spec, &mut rand::rng()).ok())
+                .flatten()
+        }
+        SecretAction::Paste => {
+            let error_id = ui.make_persistent_id("vault_paste_error");
+            let hover = ui
+                .data(|data| data.get_temp::<String>(error_id))
+                .unwrap_or_else(|| "Paste the key from the clipboard".to_owned());
+            let is_clicked = ui
+                .add(icon_label_button(icons::COPY, "Paste"))
+                .on_hover_text(hover)
+                .clicked();
+            if !is_clicked {
+                return None;
+            }
+            match read_clipboard_text() {
+                Ok(text) => {
+                    ui.data_mut(|data| data.remove::<String>(error_id));
+                    Some(text.trim().to_owned())
+                }
+                Err(message) => {
+                    ui.data_mut(|data| data.insert_temp(error_id, message));
+                    None
+                }
+            }
+        }
+    }
+}
+
+/// Values as removable chips, then a box to type more; Enter, a comma or a space adds one.
+/// Stored comma-separated in `value`.
+fn show_chip_input(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    value: &mut String,
+    hint: &str,
+    label: egui::Id,
+) {
+    let pending_id = ui.make_persistent_id(("chip_pending", &id_salt));
+    let mut pending: String = ui
+        .data(|data| data.get_temp(pending_id))
+        .unwrap_or_default();
+    let mut chips: Vec<String> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|chip| !chip.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let mut is_changed = false;
+    egui::Frame::new()
+        .fill(ui.visuals().text_edit_bg_color())
+        .stroke(ui.visuals().widgets.inactive.bg_stroke)
+        .corner_radius(ui.visuals().widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                // Chips and the box share a shorter line than a full field, so the whole box
+                // comes out as tall as the inputs beside it.
+                ui.spacing_mut().interact_size.y = 28.0;
+                let mut removed = None;
+                for (position, chip) in chips.iter().enumerate() {
+                    if show_tag_chip(ui, chip).clicked() {
+                        removed = Some(position);
+                    }
+                }
+                if let Some(position) = removed {
+                    chips.remove(position);
+                    is_changed = true;
+                }
+                let input = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut pending)
+                            .id_salt(&id_salt)
+                            .frame(egui::Frame::NONE)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .hint_text(hint)
+                            .desired_width(120.0),
+                    )
+                    .labelled_by(label);
+                let is_entered =
+                    input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                if is_entered || pending.contains([',', ' ']) {
+                    for chip in pending.split([',', ' ']).map(str::trim) {
+                        if !chip.is_empty() && !chips.iter().any(|known| known == chip) {
+                            chips.push(chip.to_owned());
+                        }
+                    }
+                    pending.clear();
+                    is_changed = true;
+                    if is_entered {
+                        input.request_focus();
+                    }
+                }
+            });
+        });
+    ui.data_mut(|data| data.insert_temp(pending_id, pending));
+    if is_changed {
+        *value = chips.join(", ");
+    }
 }
 
 /// The connection string with the password masked; Copy copies the real one.

@@ -77,7 +77,14 @@ impl EntryKind {
     pub const fn template(self) -> &'static [(&'static str, bool)] {
         match self {
             EntryKind::Login => &[("Website", false), ("Username", false), ("Password", true)],
-            EntryKind::ApiKey => &[("Service", false), ("Key", true), ("Expires", false)],
+            EntryKind::ApiKey => &[
+                ("Service", false),
+                ("Key type", false),
+                ("Key", true),
+                ("Base URL", false),
+                ("Expires", false),
+                ("Scopes", false),
+            ],
             EntryKind::SshKey => &[
                 ("Host", false),
                 ("Port", false),
@@ -500,7 +507,11 @@ mod tests {
     fn summaries_never_show_a_secret() {
         assert_eq!(database().summary(), "app_rw @ db-prod.internal");
         let mut key = Entry::new("2".to_owned(), EntryKind::ApiKey, "Payments".to_owned(), 0);
-        key.fields[1].value = "sk_live_abcdefgh12344f2a".to_owned();
+        key.fields
+            .iter_mut()
+            .find(|field| field.label == "Key")
+            .unwrap()
+            .value = "sk_live_abcdefgh12344f2a".to_owned();
         assert_eq!(key.summary(), "sk_live_••••4f2a");
         assert_eq!(mask_secret("short"), "••••••••");
     }

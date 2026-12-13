@@ -178,6 +178,8 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **Env files** list their variables as a key/value table. Values stay hidden until you click
   the eye; **Import .env** reads a file (a key already there takes the file's value),
   **Add variable** adds a row, and **Copy as .env** copies them all in the chosen **Format**.
+- **API keys** have a service, key type, base URL, expiry date and scopes. **Paste** in the key
+  box fills it from the clipboard. Type a scope and press Enter, a comma or a space.
 - **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
   italic or code, or turns the selected lines into a bulleted or numbered list.
 - Databases show a connection string built from the fields, with the password masked. Copying it
@@ -186,7 +188,8 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **Tags** filter the list. Type a tag and press Enter, a comma or a space.
 - **Custom fields** hold anything the type has no field for. Click **Add field** and choose
   Text, Secret, URL, Email, Date or Note, name it, fill it in and press Enter (Esc drops a new
-  one). Drag the dots on the left to reorder. Two fields can't share a name: the second is
+  one). Saved fields fold into chips next to the heading; click one to edit it, and Enter
+  folds it back. Drag the dots on the left to reorder. Two fields can't share a name: the second is
   flagged until you rename it. A revealed secret hides itself again after 10 seconds.
 
 After you save, the item opens with a **New** badge, and a message at the bottom offers **Undo**
