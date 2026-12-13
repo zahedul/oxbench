@@ -183,6 +183,8 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **SSH keys** keep the private key hidden except its first and last lines; click it or the eye
   to see and edit it, or **Import file** to load one. An OpenSSH private key fills in its key
   type and public key by itself, even when it has a passphrase.
+- **Cloud accounts** keep the provider, account ID, region, console URL, IAM user, a password
+  and an access key pair; only the account ID and secret access key are required.
 - **Wi-Fi networks** show a QR code beside the fields as you type; a phone that scans it joins
   the network. They have no environment.
 - **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
@@ -194,8 +196,8 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **Custom fields** hold anything the type has no field for. Click **Add field** and choose
   Text, Secret, URL, Email, Date or Note, name it, fill it in and press Enter (Esc drops a new
   one). Saved fields fold into chips next to the heading; click one to edit it, and Enter
-  folds it back. Drag the dots on the left to reorder. Two fields can't share a name: the second is
-  flagged until you rename it. A revealed secret hides itself again after 10 seconds.
+  folds it back. Drag the dots on the left to reorder. Two fields can't share a name: the
+  second is flagged until you rename it. A revealed secret hides itself again after 10 seconds.
 
 After you save, the item opens with a **New** badge, and a message at the bottom offers **Undo**
 for a few seconds, which puts the item back as it was (or removes it, if it was new).

@@ -118,6 +118,11 @@ Build tool pages from the shared components (`panel_card`, `input_row`, `copy_ro
   tests. ↑ ↓ ⌘ ⇧ are safe; ↵ and ⏎ are not, so write "enter".
 - **Shapes egui lacks**, such as radial glows, gradient rectangles, dashed outlines and
   round-capped lines, are in `style::paint`.
+- **Narrow windows**: the widths where layouts fold (icon-only sidebar, one-pane vault, stacked
+  columns) are constants in `style::layout`; use them rather than new numbers.
+- **Scroll bars** are styled once in `style::visuals` (thin at rest, wider on hover, accent
+  while dragged). egui's own edge fade is invisible on the glass cards, so long lists call
+  `style::paint_edge_fades` with their card colour after the `ScrollArea`.
 - **Page artwork**: `style::page_art` paints the tool's motif large in the bottom-right corner
   and two waves along the bottom; `paint_card_art` draws the motif small on Home cards.
 
@@ -175,6 +180,14 @@ refused, so a bad key can never overwrite good data. Never log clip contents.
 - `store.rs`: writes `vault.oxv.tmp` owner-only, keeps the old file as `vault.oxv.bak`, then
   renames the new file into place.
 - `entries.rs`: item types, fields, search (secret values are never searched) and reuse counts.
+  `EntryKind::template` lists each type's fields. Items store fields by label, so a label never
+  changes once released: to show different text, give the form cell a caption with
+  `Cell::titled` in `panels/vault/editor.rs`. Add new fields at the end of a template.
+- Custom fields carry a `FieldKind` (text, secret, URL, email, date, note); older items without
+  one read as text, or secret when marked secret. Their rows are in `panels/vault/custom_fields.rs`.
+- An SSH key's public key and type are read from its OpenSSH private key with
+  `backend::keypair::read_openssh_public`; the public half is stored unencrypted in that format,
+  so no passphrase is needed.
 
 Key derivation runs on a `JobSlot`, so unlocking never blocks the UI. Keys and decrypted
 contents are zeroized when dropped. Never log item contents. Tests use a tiny Argon2 cost and a
@@ -193,6 +206,9 @@ temporary folder (`vault_folder()` never returns the real data folder under `cfg
   ```
 
   Each page is rendered at 1280×820. The test is `#[ignore]`d, so normal test runs skip it.
+  `render_responsive_screenshots` renders narrower windows the same way. Both write a sample
+  vault to the same temporary folder, so run them together with `render_ -- --ignored
+  --test-threads=1`. The sample items fill fields in template order.
 
 ## Code conventions
 
