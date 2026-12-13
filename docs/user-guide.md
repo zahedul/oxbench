@@ -150,10 +150,17 @@ starting with "Lorem ipsum…".
 
 ## The Vault
 
-**First use.** Choose a vault password of at least 4 characters; the strength meter shows how
-hard it is to guess. Oxbench then shows a **recovery key**: 24 words. Write them down or keep
-them in another password manager. They are the only way back in if you forget the password;
-nobody, Oxbench included, can reset it for you.
+**First use.** Creating the vault takes two steps:
+1. **Password.** Choose a master password of at least 4 characters. The meter shows how hard it
+   is to guess, and the checklist suggests how to make it stronger, but a weak password is
+   allowed. Choose whether the vault locks itself (on by default), and tick that you understand
+   there is no reset.
+2. **Recovery key.** Oxbench shows a 24-character key, such as `K7QM-2VXP-9LDA-4HTR-8WNE-C3ZB`.
+   It is the only way back in if you forget the password; nobody, Oxbench included, can reset
+   it for you. Copy it into your password manager or save it as a file, then type its last 4
+   characters to open the vault.
+
+Nothing is saved until you type those 4 characters, so **Back** lets you change the password.
 
 **Items.** Click **+ New item**, pick a type and fill in its fields. Each field can be marked
 secret: secret values stay hidden until you click the eye, and search never looks inside them.
@@ -163,11 +170,12 @@ connection string; copying it copies the real password.
 **Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
 unless you have copied something else by then.
 
-**Locking.** Click **Lock now** or press ⌘L. The vault also locks itself after 5 minutes without
-use. While it's locked, nothing in it can be read, even by Oxbench.
+**Locking.** Click **Lock now** or press ⌘L. With auto-lock on, the vault also locks after 5
+minutes without use and as soon as you switch to another app. While it's locked, nothing in it
+can be read, even by Oxbench.
 
-**Forgot the password?** On the lock screen click **Use the recovery key**, type the 24 words in
-any case and choose a new password.
+**Forgot the password?** On the lock screen click **Use the recovery key**, type the 24-character key
+(any case, with or without dashes) and choose a new password.
 
 **How it's kept.** The vault is one file, `vault.oxv`, encrypted with AES-256-GCM. The key comes
 from your password through Argon2id (64 MiB, 3 passes), so guessing passwords is slow. Your

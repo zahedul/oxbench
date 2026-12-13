@@ -169,7 +169,9 @@ refused, so a bad key can never overwrite good data. Never log clip contents.
   ciphertext of the JSON item list, with the whole header as associated data, so editing any
   header byte makes the file fail to open. Costs outside sane limits are refused before any
   memory is allocated.
-- `recovery.rs`: the recovery key is 24 words from the EFF large word list (about 310 bits).
+- `recovery.rs`: the recovery key is 24 characters from a 32-symbol alphabet without 0, 1, I
+  or O (120 bits), shown in six groups of four.
+- `entries.rs` also holds `VaultSettings` (auto-lock on or off), kept inside the encrypted file.
 - `store.rs`: writes `vault.oxv.tmp` owner-only, keeps the old file as `vault.oxv.bak`, then
   renames the new file into place.
 - `entries.rs`: item types, fields, search (secret values are never searched) and reuse counts.

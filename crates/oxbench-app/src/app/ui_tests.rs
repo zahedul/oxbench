@@ -314,6 +314,7 @@ fn render_screenshots() {
 
         render_compare_and_network_tools(&mut harness, &output_dir, theme_name);
         render_step_eight_tools(&mut harness, &output_dir, theme_name);
+        render_vault_setup(theme, &output_dir, theme_name);
 
         harness.state_mut().updates = available_update();
         harness
@@ -498,6 +499,7 @@ fn seed_sample_vault(password: &str) {
                 60,
             ),
         ],
+        ..VaultContents::default()
     };
     let cheap = KdfCost {
         memory_kib: 64,
@@ -513,6 +515,46 @@ fn seed_sample_vault(password: &str) {
     let folder = crate::panels::vault::vault_folder();
     let _ = std::fs::remove_dir_all(&folder);
     VaultStore::in_folder(&folder).write(&file).unwrap();
+}
+
+/// The first-use wizard, in an app with no vault yet.
+fn render_vault_setup(theme: egui::Theme, output_dir: &str, theme_name: &str) {
+    let _ = std::fs::remove_dir_all(crate::panels::vault::vault_folder());
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 820.0))
+        .with_theme(theme)
+        .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+    harness.state_mut().workspace.open_tool(ToolId::Vault);
+    harness.run();
+    for (field, text) in [
+        ("Master password", "sunset"),
+        ("Confirm password", "sunset"),
+    ] {
+        harness.get_by_label(field).focus();
+        harness.run();
+        harness.get_by_label(field).type_text(text);
+        harness.run();
+    }
+    harness
+        .get_by_label("I understand I need my recovery key if I lose access")
+        .click();
+    harness.run();
+    save_render(
+        &mut harness,
+        output_dir,
+        &format!("vault-setup-{theme_name}"),
+    );
+    harness.get_by_label("Continue to recovery key").click();
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.run();
+    save_render(
+        &mut harness,
+        output_dir,
+        &format!("vault-recovery-{theme_name}"),
+    );
 }
 
 fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {

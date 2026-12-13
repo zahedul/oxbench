@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn the_recovery_key_resets_a_forgotten_password() {
         let (file, recovery_key) = new_vault_file("forgotten");
-        let typed = recovery_key.words().collect::<Vec<_>>().join(" ");
+        let typed = recovery_key.grouped().to_lowercase();
         let mut opened =
             UnlockedVault::unlock_with_recovery_key(&file, &RecoveryKey::parse(&typed).unwrap())
                 .unwrap();

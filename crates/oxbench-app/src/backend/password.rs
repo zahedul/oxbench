@@ -2,6 +2,7 @@
 
 use rand::seq::{IndexedRandom, SliceRandom};
 use rand::{CryptoRng, RngExt};
+use zxcvbn::feedback::Warning;
 
 use crate::backend::random_string::{LOOK_ALIKES, pick_characters};
 use crate::backend::{CoreError, CoreResult};
@@ -76,6 +77,8 @@ pub struct Strength {
     pub crack_time: String,
     pub warning: Option<String>,
     pub suggestions: Vec<String>,
+    /// Found in zxcvbn's list of common passwords, which comes from leaked password dumps.
+    pub is_common_password: bool,
 }
 
 /// A password with at least one character from every chosen set, in random order.
@@ -145,6 +148,18 @@ pub fn check_strength(password: &str) -> Strength {
     let checked: String = password.chars().take(MAX_CHECKED_LENGTH).collect();
     let estimate = zxcvbn::zxcvbn(&checked, &[]);
     let score = u8::from(estimate.score());
+    let is_common_password = estimate
+        .feedback()
+        .and_then(zxcvbn::feedback::Feedback::warning)
+        .is_some_and(|warning| {
+            matches!(
+                warning,
+                Warning::ThisIsATop10Password
+                    | Warning::ThisIsATop100Password
+                    | Warning::ThisIsACommonPassword
+                    | Warning::ThisIsSimilarToACommonlyUsedPassword
+            )
+        });
     let (warning, suggestions) = estimate.feedback().map_or((None, Vec::new()), |feedback| {
         (
             feedback.warning().map(|warning| warning.to_string()),
@@ -164,6 +179,7 @@ pub fn check_strength(password: &str) -> Strength {
             .to_string(),
         warning,
         suggestions,
+        is_common_password,
     }
 }
 
@@ -380,5 +396,11 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(check_strength(&long).score, 4);
         assert!(started.elapsed().as_secs() < 2);
+    }
+
+    #[test]
+    fn common_passwords_are_flagged() {
+        assert!(check_strength("password1").is_common_password);
+        assert!(!check_strength("violet-harbor-quiet-lantern").is_common_password);
     }
 }

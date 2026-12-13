@@ -1,45 +1,67 @@
-//! The recovery key: 24 words from the EFF large word list (about 310 bits), shown once when the
+//! The recovery key: 24 characters in six groups of four (`K7QM-2VXP-…`), shown once when the
 //! vault is made. It opens the vault like the password does, so a forgotten password can be reset.
+//!
+//! The alphabet has 32 symbols, so the key holds 120 random bits: far beyond guessing, and the
+//! recovery slot is still behind Argon2id. It leaves out 0, 1, I and O, which are easy to misread.
 
-use rand::CryptoRng;
-use rand::seq::IndexedRandom;
+use rand::{CryptoRng, RngExt};
 use zeroize::Zeroizing;
 
 use super::VaultError;
 
-pub const RECOVERY_WORD_COUNT: usize = 24;
+pub const RECOVERY_KEY_LENGTH: usize = 24;
+pub const RECOVERY_GROUP_LENGTH: usize = 4;
+const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/// The words, lower case and separated by single spaces. Wiped from memory when dropped.
+/// The 24 characters, upper case with no separators. Wiped from memory when dropped.
 pub struct RecoveryKey(Zeroizing<String>);
 
 impl RecoveryKey {
     pub fn generate<R: CryptoRng>(rng: &mut R) -> Self {
-        let words: Vec<&str> = (0..RECOVERY_WORD_COUNT)
-            .filter_map(|_| eff_wordlist::large::LIST.choose(rng))
-            .map(|(_, word)| *word)
+        let key: String = (0..RECOVERY_KEY_LENGTH)
+            .map(|_| char::from(ALPHABET[rng.random_range(0..ALPHABET.len())]))
             .collect();
-        Self(Zeroizing::new(words.join(" ")))
+        Self(Zeroizing::new(key))
     }
 
-    /// Reads a key as typed or pasted: any case, any spacing or line breaks.
+    /// Reads a key as typed or pasted: any case, with or without spaces and dashes.
     pub fn parse(typed: &str) -> Result<Self, VaultError> {
-        let words: Vec<String> = typed.split_whitespace().map(str::to_lowercase).collect();
-        if words.len() != RECOVERY_WORD_COUNT {
+        let key: String = typed
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '-')
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        if let Some(unknown) = key.chars().find(|c| !is_recovery_character(*c)) {
             return Err(VaultError::RecoveryKeyFormat(format!(
-                "A recovery key has {RECOVERY_WORD_COUNT} words; this has {}.",
-                words.len()
+                "\"{unknown}\" isn't used in recovery keys. They have no 0, 1, I or O; check \
+                 for a misread letter."
             )));
         }
-        if let Some(unknown) = words.iter().find(|word| !is_recovery_word(word)) {
+        let length = key.chars().count();
+        if length != RECOVERY_KEY_LENGTH {
             return Err(VaultError::RecoveryKeyFormat(format!(
-                "\"{unknown}\" isn't one of the recovery key's words. Check its spelling."
+                "A recovery key has {RECOVERY_KEY_LENGTH} characters; this has {length}."
             )));
         }
-        Ok(Self(Zeroizing::new(words.join(" "))))
+        Ok(Self(Zeroizing::new(key)))
     }
 
-    pub fn words(&self) -> impl Iterator<Item = &str> {
-        self.0.split(' ')
+    /// The six groups of four, as shown to the user.
+    pub fn groups(&self) -> impl Iterator<Item = &str> {
+        (0..RECOVERY_KEY_LENGTH / RECOVERY_GROUP_LENGTH).map(|group| {
+            let start = group * RECOVERY_GROUP_LENGTH;
+            &self.0[start..start + RECOVERY_GROUP_LENGTH]
+        })
+    }
+
+    /// `K7QM-2VXP-…`, for copying and saving.
+    pub fn grouped(&self) -> Zeroizing<String> {
+        Zeroizing::new(self.groups().collect::<Vec<_>>().join("-"))
+    }
+
+    /// The last group, which the user types back to show the key was saved.
+    pub fn last_group(&self) -> &str {
+        &self.0[RECOVERY_KEY_LENGTH - RECOVERY_GROUP_LENGTH..]
     }
 
     pub(super) fn secret_bytes(&self) -> &[u8] {
@@ -47,10 +69,8 @@ impl RecoveryKey {
     }
 }
 
-fn is_recovery_word(word: &str) -> bool {
-    eff_wordlist::large::LIST
-        .iter()
-        .any(|(_, listed)| *listed == word)
+fn is_recovery_character(c: char) -> bool {
+    u8::try_from(c).is_ok_and(|byte| ALPHABET.contains(&byte))
 }
 
 #[cfg(test)]
@@ -61,30 +81,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_key_has_twenty_four_listed_words() {
+    fn a_new_key_has_six_groups_from_the_alphabet() {
         let key = RecoveryKey::generate(&mut StdRng::seed_from_u64(7));
-        let words: Vec<&str> = key.words().collect();
-        assert_eq!(words.len(), RECOVERY_WORD_COUNT);
-        assert!(words.iter().all(|word| is_recovery_word(word)));
+        let groups: Vec<&str> = key.groups().collect();
+        assert_eq!(groups.len(), 6);
+        assert!(
+            groups
+                .iter()
+                .all(|group| group.len() == RECOVERY_GROUP_LENGTH)
+        );
+        assert!(
+            key.grouped()
+                .chars()
+                .all(|c| c == '-' || is_recovery_character(c))
+        );
+        assert_eq!(key.last_group(), groups[5]);
     }
 
     #[test]
     fn typed_keys_are_read_in_any_case_and_spacing() {
         let key = RecoveryKey::generate(&mut StdRng::seed_from_u64(7));
-        let typed = key.words().collect::<Vec<_>>().join("\n  ").to_uppercase();
+        let typed = key
+            .groups()
+            .collect::<Vec<_>>()
+            .join(" - \n")
+            .to_lowercase();
         let parsed = RecoveryKey::parse(&typed).unwrap();
         assert_eq!(parsed.secret_bytes(), key.secret_bytes());
     }
 
     #[test]
-    fn short_or_misspelt_keys_are_explained() {
-        let error = RecoveryKey::parse("abacus abdomen").err().unwrap();
+    fn short_or_mistyped_keys_are_explained() {
+        let error = RecoveryKey::parse("K7QM-2VXP").err().unwrap();
         assert_eq!(
             error.to_string(),
-            "A recovery key has 24 words; this has 2."
+            "A recovery key has 24 characters; this has 8."
         );
-        let typed = ["abacus"; 23].join(" ") + " zzzz";
-        let error = RecoveryKey::parse(&typed).err().unwrap();
-        assert!(error.to_string().contains("\"zzzz\" isn't one of"));
+        let error = RecoveryKey::parse("K7QM-2VXP-9LDA-4HTR-8WNE-C3Z0")
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("\"0\" isn't used"));
     }
 }

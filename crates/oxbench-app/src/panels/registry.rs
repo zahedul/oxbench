@@ -286,7 +286,7 @@ impl ToolId {
             ToolId::PasswordGenerator => "\u{2022}\u{2022}",
             ToolId::Bcrypt => "$2",
             ToolId::KeyPair => "RSA",
-            ToolId::Vault => "VT",
+            ToolId::Vault => crate::style::icons::VAULT,
             ToolId::SavedClips => "Cp",
             ToolId::IdGenerator => "ID",
             ToolId::RandomString => "x7",

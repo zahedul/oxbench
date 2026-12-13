@@ -6,7 +6,7 @@ use std::time::Duration;
 use eframe::egui;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::{Screen, VaultTool};
 use crate::backend::tasks::step_until;
@@ -50,32 +50,48 @@ fn is_unlocked(tool: &VaultTool) -> bool {
     matches!(tool.screen, Screen::Unlocked(_))
 }
 
-/// Creates a vault, saves the recovery key and opens it. Returns the recovery key's words.
-fn create_vault(harness: &mut Harness<'_, VaultTool>) -> String {
+/// Chooses the password and moves on to the recovery key step.
+fn choose_password(harness: &mut Harness<'_, VaultTool>) {
     harness.get_by_label("Create your vault");
-    type_into(harness, "Vault password", PASSWORD);
-    type_into(harness, "Type it again", PASSWORD);
+    type_into(harness, "Master password", PASSWORD);
+    type_into(harness, "Confirm password", PASSWORD);
+    harness.get_by_label("Matches");
     harness
-        .get_by_role_and_label(Role::Button, "Create vault")
-        .click();
-    step_until(harness, |tool| {
-        matches!(tool.screen, Screen::RecoveryKey { .. })
-    });
-    harness.get_by_label("Save your recovery key");
-    let Screen::RecoveryKey { key, .. } = &harness.state().screen else {
-        unreachable!();
-    };
-    let words = key.words().collect::<Vec<_>>().join(" ");
-    harness
-        .get_by_label("I've saved the recovery key somewhere safe")
+        .get_by_label("I understand I need my recovery key if I lose access")
         .click();
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Open vault")
+        .get_by_role_and_label(Role::Button, "Continue to recovery key")
+        .click();
+    step_until(harness, |tool| {
+        matches!(tool.screen, Screen::RecoveryKey(_))
+    });
+    harness.get_by_label("Save your recovery key");
+}
+
+fn shown_recovery_key(harness: &Harness<'_, VaultTool>) -> (String, String) {
+    let Screen::RecoveryKey(pending) = &harness.state().screen else {
+        panic!("the recovery key step should be showing");
+    };
+    let key = &pending.created.recovery_key;
+    (key.grouped().to_string(), key.last_group().to_owned())
+}
+
+/// Creates a vault, saves the recovery key and opens it. Returns the recovery key.
+fn create_vault(harness: &mut Harness<'_, VaultTool>) -> String {
+    choose_password(harness);
+    let (key, last_group) = shown_recovery_key(harness);
+    type_into(
+        harness,
+        "Confirm the last 4 characters",
+        &last_group.to_lowercase(),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Open my vault")
         .click();
     harness.run();
     assert!(is_unlocked(harness.state()));
-    words
+    key
 }
 
 fn session<'h>(harness: &'h mut Harness<'_, VaultTool>) -> &'h mut super::Session {
@@ -106,6 +122,7 @@ fn a_new_vault_saves_items_and_reopens_with_the_password() {
     let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
     create_vault(&mut harness);
     harness.get_by_label("No items yet. Add one with + New item.");
+    harness.get_by_label_contains("Your vault is ready.");
     add_login(&mut harness, "GitHub", "ada", "s3cret-pass-word");
     harness.get_by_label_contains("Saved \"GitHub\"");
     harness.get_by_label("ada");
@@ -188,13 +205,13 @@ fn the_vault_locks_itself_when_idle() {
 fn the_recovery_key_resets_a_forgotten_password() {
     let folder = temp_folder("reset");
     let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
-    let words = create_vault(&mut harness);
+    let recovery_key = create_vault(&mut harness);
     add_login(&mut harness, "Bank", "me", "bank-password-1");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::L);
     harness.run();
     harness.get_by_label("Use the recovery key").click();
     harness.run();
-    type_into(&mut harness, "Recovery key", &words.to_uppercase());
+    type_into(&mut harness, "Recovery key", &recovery_key.to_lowercase());
     type_into(&mut harness, "New password", "brand new password");
     type_into(&mut harness, "Type it again", "brand new password");
     harness
@@ -232,5 +249,39 @@ fn a_damaged_vault_is_reported_and_left_alone() {
         std::fs::read(&path).unwrap(),
         b"OXVAULT\0\x01 not really a vault"
     );
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn nothing_is_saved_until_the_recovery_key_is_confirmed() {
+    let folder = temp_folder("confirm");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    choose_password(&mut harness);
+    assert!(!folder.join("vault.oxv").exists());
+    type_into(&mut harness, "Confirm the last 4 characters", "ZZZZ");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::Button, "Open my vault")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    harness.get_by_role_and_label(Role::Button, "Back").click();
+    harness.run();
+    harness.get_by_label("Create your vault");
+    assert!(!folder.join("vault.oxv").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn auto_lock_can_be_switched_off_when_creating_the_vault() {
+    let folder = temp_folder("no-auto-lock");
+    let mut harness = open_vault_tool(&folder, Duration::from_millis(200));
+    harness.get_by_label("Auto-lock").click();
+    harness.run();
+    create_vault(&mut harness);
+    std::thread::sleep(Duration::from_millis(300));
+    harness.run();
+    assert!(is_unlocked(harness.state()), "auto-lock is off");
     std::fs::remove_dir_all(&folder).unwrap();
 }

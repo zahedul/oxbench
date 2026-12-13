@@ -203,6 +203,23 @@ fn count_variables(text: &str) -> usize {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VaultContents {
     pub entries: Vec<Entry>,
+    /// Kept inside the encrypted file, so nobody can switch auto-lock off without the password.
+    #[serde(default)]
+    pub settings: VaultSettings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultSettings {
+    /// Lock after a few idle minutes, and as soon as the window loses focus.
+    pub should_auto_lock: bool,
+}
+
+impl Default for VaultSettings {
+    fn default() -> Self {
+        Self {
+            should_auto_lock: true,
+        }
+    }
 }
 
 impl VaultContents {
@@ -335,6 +352,7 @@ mod tests {
         );
         let contents = VaultContents {
             entries: vec![older, database(), note],
+            ..VaultContents::default()
         };
         let names = |list: Vec<&Entry>| {
             list.into_iter()
@@ -358,6 +376,7 @@ mod tests {
     fn contents_round_trip_as_json() {
         let contents = VaultContents {
             entries: vec![database()],
+            ..VaultContents::default()
         };
         let json = contents.to_json().unwrap();
         assert_eq!(VaultContents::from_json(&json).unwrap(), contents);
