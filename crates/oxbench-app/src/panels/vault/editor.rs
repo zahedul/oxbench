@@ -7,6 +7,8 @@ use eframe::egui;
 
 use super::browser::kind_glyph;
 use super::clipboard::copy_secret;
+use super::env_table::{ENV_FORMATS, count_variables, show_env_table};
+use super::note_editor::show_note_editor;
 use super::setup_wizard::show_strength_bar;
 use crate::backend::password::{PasswordSpec, check_strength, generate_password};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
@@ -46,14 +48,6 @@ const PROVIDERS: &[&str] = &[
 ];
 const WIFI_SECURITY: &[&str] = &["WPA3", "WPA2", "WEP", "None"];
 const YES_NO: &[&str] = &["No", "Yes"];
-const ROTATIONS: &[(Option<u32>, &str)] = &[
-    (None, "Never"),
-    (Some(30), "Every 30 days"),
-    (Some(60), "Every 60 days"),
-    (Some(90), "Every 90 days"),
-    (Some(180), "Every 180 days"),
-    (Some(365), "Every year"),
-];
 
 #[derive(Clone, Copy)]
 enum Input {
@@ -66,8 +60,10 @@ enum Input {
         is_mono: bool,
     },
     Choice(&'static [&'static str]),
-    /// The rotation reminder, which isn't a field but sits in the grid like one.
-    Rotation,
+    /// A Markdown text box with a formatting toolbar, for secure notes.
+    MarkdownNote,
+    /// An env file's variables as a key/value table over the stored `KEY=value` text.
+    EnvVariables,
     /// The database connection string, built from the other fields.
     ConnectionString,
 }
@@ -99,7 +95,6 @@ const fn required(label: &'static str, input: Input, share: f32, hint: &'static 
     }
 }
 
-const ROTATION: Cell = cell("Rotation reminder", Input::Rotation, 0.5, "");
 const GENERATED_SECRET: Input = Input::Secret { can_generate: true };
 const SECRET: Input = Input::Secret {
     can_generate: false,
@@ -116,8 +111,10 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
         EntryKind::Login => {
             const {
                 &[
-                    &[cell("Website", Input::Mono, 1.0, "github.com")],
-                    &[required("Username", Input::Mono, 0.5, "ada"), ROTATION],
+                    &[
+                        cell("Website", Input::Mono, 0.5, "https://github.com/login"),
+                        required("Username", Input::Mono, 0.5, "ada@example.com"),
+                    ],
                     &[required("Password", GENERATED_SECRET, 1.0, "")],
                 ]
             }
@@ -126,12 +123,8 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[
                     &[
-                        cell("Service", Input::Text, 0.4, "Stripe"),
-                        cell("Expires", Input::Mono, 0.3, "2027-06-30"),
-                        Cell {
-                            share: 0.3,
-                            ..ROTATION
-                        },
+                        cell("Service", Input::Text, 0.6, "Stripe"),
+                        cell("Expires", Input::Mono, 0.4, "2027-06-30"),
                     ],
                     &[required("Key", SECRET, 1.0, "")],
                 ]
@@ -151,7 +144,7 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
                         1.0,
                         "-----BEGIN OPENSSH PRIVATE KEY-----",
                     )],
-                    &[cell("Passphrase", SECRET, 0.5, ""), ROTATION],
+                    &[cell("Passphrase", SECRET, 1.0, "")],
                     &[cell("Public key", MONO_LINES, 1.0, "ssh-ed25519 AAAA…")],
                 ]
             }
@@ -160,12 +153,14 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[
                     &[
-                        cell("Engine", Input::Choice(ENGINES), 0.2, ""),
-                        required("Host", Input::Mono, 0.42, "db-prod.example.internal"),
-                        cell("Port", Input::Mono, 0.13, "5432"),
-                        cell("Database", Input::Mono, 0.25, "app"),
+                        cell("Engine", Input::Choice(ENGINES), 0.22, ""),
+                        required("Host", Input::Mono, 0.56, "db-prod.example.internal"),
+                        cell("Port", Input::Mono, 0.22, "5432"),
                     ],
-                    &[required("Username", Input::Mono, 0.5, "app_rw"), ROTATION],
+                    &[
+                        cell("Database", Input::Mono, 0.5, "app"),
+                        required("Username", Input::Mono, 0.5, "app_rw"),
+                    ],
                     &[required("Password", GENERATED_SECRET, 1.0, "")],
                     &[cell("Connection string", Input::ConnectionString, 1.0, "")],
                 ]
@@ -181,18 +176,19 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
                     ],
                     &[cell("Access key ID", Input::Mono, 1.0, "AKIA…")],
                     &[required("Secret access key", SECRET, 1.0, "")],
-                    &[cell("Console URL", Input::Mono, 0.5, "https://…"), ROTATION],
+                    &[cell("Console URL", Input::Mono, 1.0, "https://…")],
                 ]
             }
         }
         EntryKind::EnvFile => {
             const {
-                &[&[required(
-                    "Variables",
-                    SECRET_LINES,
-                    1.0,
-                    "DATABASE_URL=postgres://…",
-                )]]
+                &[
+                    &[
+                        required("File name", Input::Mono, 0.6, ".env.staging"),
+                        cell("Format", Input::Choice(ENV_FORMATS), 0.4, ""),
+                    ],
+                    &[required("Variables", Input::EnvVariables, 1.0, "")],
+                ]
             }
         }
         EntryKind::Certificate => {
@@ -235,9 +231,9 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[&[required(
                     "Note",
-                    Input::Multiline { is_mono: false },
+                    Input::MarkdownNote,
                     1.0,
-                    "",
+                    "# Title\n\nWrite it in Markdown.",
                 )]]
             }
         }
@@ -250,7 +246,7 @@ const SECRET_LINES: Input = Input::Multiline { is_mono: true };
 fn is_secret_input(cell: &Cell, kind: EntryKind) -> bool {
     match cell.input {
         Input::Secret { .. } => true,
-        Input::Multiline { .. } => kind
+        Input::Multiline { .. } | Input::MarkdownNote | Input::EnvVariables => kind
             .template()
             .iter()
             .any(|(label, is_secret)| *label == cell.label && *is_secret),
@@ -262,7 +258,7 @@ fn field_cells(kind: EntryKind) -> impl Iterator<Item = &'static Cell> {
     layout(kind)
         .iter()
         .flat_map(|row| row.iter())
-        .filter(|cell| !matches!(cell.input, Input::Rotation | Input::ConnectionString))
+        .filter(|cell| !matches!(cell.input, Input::ConnectionString))
 }
 
 pub struct Draft {
@@ -271,6 +267,8 @@ pub struct Draft {
     is_new: bool,
     /// Secret fields shown in plain text while editing, by field index.
     revealed: HashSet<usize>,
+    /// Env file values shown in plain text, by their place in the table.
+    revealed_variables: HashSet<usize>,
     is_confirming_delete: bool,
 }
 
@@ -290,6 +288,7 @@ impl Draft {
             tag_input: String::new(),
             is_new: true,
             revealed: HashSet::new(),
+            revealed_variables: HashSet::new(),
             is_confirming_delete: false,
         };
         draft.fill_layout_fields();
@@ -302,6 +301,7 @@ impl Draft {
             tag_input: String::new(),
             is_new: false,
             revealed: HashSet::new(),
+            revealed_variables: HashSet::new(),
             is_confirming_delete: false,
         };
         draft.fill_layout_fields();
@@ -534,8 +534,10 @@ fn show_form(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
             }
             ui.add_space(ROW_GAP);
             show_notes_and_tags(ui, draft);
-            ui.add_space(ROW_GAP + 4.0);
-            show_custom_fields(ui, draft);
+            if draft.entry.kind != EntryKind::SecureNote {
+                ui.add_space(ROW_GAP + 4.0);
+                show_custom_fields(ui, draft);
+            }
             ui.add_space(8.0);
         });
     ui.add_space(10.0);
@@ -659,7 +661,20 @@ fn note(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+/// The name and environment. A secure note has a title instead, and no environment.
 fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
+    if draft.entry.kind == EntryKind::SecureNote {
+        let label = show_caption(ui, "Title", true, |_| {});
+        show_text_input(
+            ui,
+            "vault_item_name",
+            &mut draft.entry.name,
+            "Recovery codes, registrar",
+            false,
+        )
+        .labelled_by(label);
+        return;
+    }
     let cells = [0.62_f32, 0.38];
     show_row(
         ui,
@@ -701,7 +716,6 @@ fn show_text_input(
             .id(ui.make_persistent_id(id_salt))
             .font(font)
             .hint_text(hint)
-            .margin(egui::Margin::symmetric(12, 10))
             .desired_width(f32::INFINITY),
     )
 }
@@ -776,11 +790,11 @@ fn show_cells(ui: &mut egui::Ui, draft: &mut Draft, row: &[Cell]) -> Option<Stri
 
 fn show_cell(ui: &mut egui::Ui, draft: &mut Draft, cell: &Cell) -> Option<String> {
     match cell.input {
-        Input::Rotation => {
-            show_rotation(ui, &mut draft.entry.rotation_days);
-            None
-        }
         Input::ConnectionString => show_connection_string(ui, &draft.entry),
+        Input::EnvVariables => {
+            let index = draft.field_index(cell.label)?;
+            show_env_cell(ui, draft, index, cell)
+        }
         _ => {
             let index = draft.field_index(cell.label)?;
             show_field_cell(ui, draft, index, cell);
@@ -842,7 +856,6 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
                     .font(font)
                     .password(is_secret && !is_revealed)
                     .hint_text(cell.hint)
-                    .margin(egui::Margin::symmetric(12, 10))
                     .desired_rows(4)
                     .desired_width(f32::INFINITY),
             )
@@ -874,8 +887,49 @@ fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Ce
             )
             .labelled_by(label);
         }
-        Input::Rotation | Input::ConnectionString => {}
+        Input::MarkdownNote => {
+            let label = show_caption(ui, cell.label, cell.is_required, |ui| {
+                note(ui, "Encrypted like everything else");
+            });
+            show_note_editor(
+                ui,
+                ("vault_item_field", index),
+                &mut draft.entry.fields[index].value,
+                cell.hint,
+            )
+            .labelled_by(label);
+        }
+        Input::ConnectionString | Input::EnvVariables => {}
     }
+}
+
+/// The variables table, with how many there are. Returns what was copied.
+fn show_env_cell(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    index: usize,
+    cell: &Cell,
+) -> Option<String> {
+    let format = draft
+        .entry
+        .field("Format")
+        .unwrap_or(ENV_FORMATS[0])
+        .to_owned();
+    let count = count_variables(&draft.entry.fields[index].value);
+    show_caption(ui, cell.label, cell.is_required, |ui| {
+        let in_file = if count == 1 {
+            "1 in this file".to_owned()
+        } else {
+            format!("{count} in this file")
+        };
+        note(ui, &in_file);
+    });
+    show_env_table(
+        ui,
+        &mut draft.entry.fields[index].value,
+        &format,
+        &mut draft.revealed_variables,
+    )
 }
 
 fn toggle(set: &mut HashSet<usize>, index: usize) {
@@ -961,24 +1015,6 @@ fn show_secret_input(
         .inner
 }
 
-fn show_rotation(ui: &mut egui::Ui, rotation_days: &mut Option<u32>) {
-    let label = show_caption(ui, "Rotation reminder", false, |_| {});
-    let current = ROTATIONS
-        .iter()
-        .find(|(days, _)| days == rotation_days)
-        .map_or("Every 90 days", |(_, caption)| *caption);
-    egui::ComboBox::from_id_salt("vault_item_rotation")
-        .selected_text(current)
-        .width(ui.available_width())
-        .show_ui(ui, |ui| {
-            for (days, caption) in ROTATIONS {
-                ui.selectable_value(rotation_days, *days, *caption);
-            }
-        })
-        .response
-        .labelled_by(label);
-}
-
 /// The connection string with the password masked; Copy copies the real one.
 fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
     let palette = Palette::of(ui);
@@ -1028,7 +1064,13 @@ fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
     copied
 }
 
+/// A secure note is all notes, so it has only Tags here; other types have Notes beside them.
 fn show_notes_and_tags(ui: &mut egui::Ui, draft: &mut Draft) {
+    if draft.entry.kind == EntryKind::SecureNote {
+        let label = show_caption(ui, "Tags", false, |_| {});
+        show_tags_input(ui, draft, label);
+        return;
+    }
     let cells = [0.5_f32, 0.5];
     let mut column = 0;
     show_row(
@@ -1042,7 +1084,6 @@ fn show_notes_and_tags(ui: &mut egui::Ui, draft: &mut Draft) {
                     egui::TextEdit::multiline(&mut draft.entry.notes)
                         .id_salt("vault_item_notes")
                         .hint_text("Anything worth remembering about it")
-                        .margin(egui::Margin::symmetric(12, 10))
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 )
@@ -1064,10 +1105,13 @@ fn show_tags_input(ui: &mut egui::Ui, draft: &mut Draft, label: egui::Id) {
         .fill(palette.surface)
         .stroke(egui::Stroke::new(1.0, palette.border))
         .corner_radius(9)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .inner_margin(egui::Margin::symmetric(10, 6))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
+                // Chips and the tag box share a shorter line than a full field, so the box
+                // ends up as tall as the inputs beside it.
+                ui.spacing_mut().interact_size.y = 28.0;
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                 let mut removed = None;
                 for (index, tag) in draft.entry.tags.iter().enumerate() {
@@ -1087,7 +1131,7 @@ fn show_tags_input(ui: &mut egui::Ui, draft: &mut Draft, label: egui::Id) {
                             .id_salt("vault_item_tag_input")
                             .frame(egui::Frame::NONE)
                             .hint_text("Add a tag")
-                            .desired_width(110.0),
+                            .desired_width(72.0),
                     )
                     .labelled_by(label);
                 let is_entered =
@@ -1166,7 +1210,6 @@ fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
                 egui::TextEdit::singleline(&mut field.label)
                     .id_salt(("vault_item_custom_label", index))
                     .hint_text("Label")
-                    .margin(egui::Margin::symmetric(12, 10))
                     .desired_width(label_width),
             );
             let value_width = (ui.available_width() - 44.0).max(80.0);

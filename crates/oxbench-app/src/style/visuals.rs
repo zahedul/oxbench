@@ -36,8 +36,8 @@ pub fn apply_visuals(ctx: &egui::Context) {
         let spacing = &mut style.spacing;
         spacing.item_spacing = egui::vec2(8.0, 8.0);
         // Text fields take their padding from here too, so inputs and buttons line up.
-        spacing.button_padding = egui::vec2(12.0, 7.0);
-        spacing.interact_size.y = 36.0;
+        spacing.button_padding = egui::vec2(14.0, 10.0);
+        spacing.interact_size.y = 40.0;
         spacing.menu_margin = Margin::same(8);
         spacing.indent = 18.0;
         spacing.icon_spacing = 7.0;

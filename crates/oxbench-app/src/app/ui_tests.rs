@@ -579,8 +579,67 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     }
     harness.run();
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
+    render_note_and_env_file(harness, output_dir, theme_name);
     render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
+    harness.run();
+}
+
+fn type_into_last(harness: &mut Harness<'_, OxbenchApp>, label: &str, text: &str) {
+    harness.query_all_by_label(label).last().unwrap().focus();
+    harness.run();
+    harness
+        .query_all_by_label(label)
+        .last()
+        .unwrap()
+        .type_text(text);
+    harness.run();
+}
+
+/// A secure note and an env file, filled in like their designs.
+fn render_note_and_env_file(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Secure note")
+        .click();
+    harness.run();
+    type_into_last(harness, "Title", "Recovery codes, registrar");
+    type_into_last(
+        harness,
+        "Note",
+        "# Registrar recovery codes\n\nAccount: example.com (registrar)\n\n- A8F3-22KD\n- \
+         9QZP-71LM\n- 4TXN-08VC\n\nPrinted copy is in the office safe.",
+    );
+    save_render(harness, output_dir, &format!("vault-new-note-{theme_name}"));
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Env file")
+        .click();
+    harness.run();
+    type_into_last(harness, "Name", ".env, staging");
+    type_into_last(harness, "File name", ".env.staging");
+    for (key, value) in [
+        ("DATABASE_URL", "postgres://app:pw@db/staging"),
+        ("REDIS_URL", "redis://cache:6379"),
+        ("SECRET_KEY_BASE", "9f2c41d0a7b3e85c"),
+    ] {
+        harness.get_by_label_contains("Add variable").click();
+        harness.run();
+        type_into_last(harness, "Variable name", key);
+        type_into_last(harness, "Variable value", value);
+    }
+    save_render(harness, output_dir, &format!("vault-new-env-{theme_name}"));
+    harness.get_by_label("Cancel").click();
     harness.run();
 }
 

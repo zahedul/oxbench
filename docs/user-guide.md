@@ -170,8 +170,11 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
   never looks inside them. **Generate** makes a random 24-character password, and a bar shows how
   strong the password is.
 - **Environment** marks an item Dev, Staging or Prod. Click the chosen one again to clear it.
-- **Rotation reminder** sets how often a password or key should be changed. The item's page
-  counts down to it; choose *Never* to turn it off.
+- **Env files** list their variables as a key/value table. Values stay hidden until you click
+  the eye; **Import .env** reads a file (a key already there takes the file's value),
+  **Add variable** adds a row, and **Copy as .env** copies them all in the chosen **Format**.
+- **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
+  italic or code, or turns the selected lines into a bulleted or numbered list.
 - Databases show a connection string built from the fields, with the password masked. Copying it
   copies the real password.
 - **Notes** take Markdown, and the item's page shows them formatted. Links open in your browser.

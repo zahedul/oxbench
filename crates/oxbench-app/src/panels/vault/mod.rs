@@ -6,8 +6,10 @@ mod browser;
 mod clipboard;
 mod detail;
 mod editor;
+mod env_table;
 mod key_changes;
 mod lock_screens;
+mod note_editor;
 mod settings;
 mod setup_wizard;
 

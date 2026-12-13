@@ -434,7 +434,6 @@ pub(super) fn show_key_and_confirmation(
             .id_salt("vault_recovery_confirm")
             .font(mono_font(15.0, Weight::Medium))
             .char_limit(4)
-            .margin(egui::Margin::symmetric(12, 10))
             .desired_width(f32::INFINITY),
     )
     .labelled_by(label.id);

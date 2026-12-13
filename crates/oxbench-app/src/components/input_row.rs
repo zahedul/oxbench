@@ -48,6 +48,11 @@ pub fn show_secret_field(
         visuals.widgets.inactive.bg_stroke
     };
     let height = ui.spacing().interact_size.y;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the padding is a few points"
+    )]
+    let text_inset = ui.spacing().button_padding.x as i8;
     let (response, is_toggled) = egui::Frame::new()
         .fill(visuals.text_edit_bg_color())
         .stroke(stroke)
@@ -64,7 +69,10 @@ pub fn show_secret_field(
                 egui::TextEdit::singleline(text)
                     .id(id)
                     // A frameless input takes its margin from the frame, not `margin`.
-                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 0)))
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                        left: text_inset,
+                        ..egui::Margin::ZERO
+                    }))
                     .font(egui::TextStyle::Monospace)
                     .hint_text(hint)
                     .password(!*is_revealed)
