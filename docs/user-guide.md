@@ -200,7 +200,7 @@ unless you have copied something else by then.
 minutes without use and as soon as you switch to another app. While it's locked, nothing in it
 can be read, even by Oxbench.
 
-**Forgot the password?** On the lock screen click **Use the recovery key**, type the 24-character key
+**Forgot the password?** On the lock screen click **Use recovery key**, type the 24-character key
 (any case, with or without dashes) and choose a new password.
 
 **How it's kept.** The vault is one file, `vault.oxv`, encrypted with AES-256-GCM. The key comes

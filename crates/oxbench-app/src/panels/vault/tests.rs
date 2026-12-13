@@ -209,7 +209,9 @@ fn the_recovery_key_resets_a_forgotten_password() {
     add_login(&mut harness, "Bank", "me", "bank-password-1");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::L);
     harness.run();
-    harness.get_by_label("Use the recovery key").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Use recovery key")
+        .click();
     harness.run();
     type_into(&mut harness, "Recovery key", &recovery_key.to_lowercase());
     type_into(&mut harness, "New password", "brand new password");

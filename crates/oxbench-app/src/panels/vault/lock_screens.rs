@@ -15,6 +15,9 @@ use crate::style::palette::Palette;
 const COLUMN_WIDTH: f32 = 440.0;
 const WIDE_COLUMN_WIDTH: f32 = 560.0;
 const LOCK_TILE_SIDE: f32 = 56.0;
+const BUTTON_HEIGHT: f32 = 38.0;
+const BUTTON_GAP: f32 = 8.0;
+const RECOVERY_BUTTON_WIDTH: f32 = 150.0;
 
 #[derive(Default)]
 pub struct UnlockForm {
@@ -72,20 +75,20 @@ pub fn show_locked(
             field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         ui.add_space(14.0);
         let can_unlock = !form.password.is_empty() && !is_working;
-        if (show_wide_primary(ui, "Unlock vault", can_unlock) || is_submitted) && can_unlock {
+        let (is_unlock_clicked, is_forgot_clicked) = show_unlock_buttons(ui, can_unlock);
+        if (is_unlock_clicked || is_submitted) && can_unlock {
             action = Some(LockedAction::Unlock(std::mem::take(&mut form.password)));
+        }
+        if is_forgot_clicked {
+            action = Some(LockedAction::Forgot);
         }
         show_progress_or_notice(ui, is_working, "Unlocking…", notice);
         show_security_pills(ui);
         ui.add_space(14.0);
-        ui.vertical_centered(|ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.weak("Forgot it? Only your recovery key can restore the vault. Oxbench cannot reset it.");
-                if ui.link("Use the recovery key").clicked() {
-                    action = Some(LockedAction::Forgot);
-                }
-            });
-        });
+        show_explanation(
+            ui,
+            "Forgot it? Only your recovery key can restore the vault. Oxbench cannot reset it.",
+        );
     });
     action
 }
@@ -201,17 +204,11 @@ fn show_lock_tile(ui: &mut egui::Ui) {
             egui::vec2(LOCK_TILE_SIDE, LOCK_TILE_SIDE),
             egui::Sense::hover(),
         );
-        ui.painter().rect(
-            rect,
-            14,
-            palette.accent_soft,
-            egui::Stroke::new(1.0, palette.accent_border),
-            egui::StrokeKind::Inside,
-        );
+        ui.painter().rect_filled(rect, 14, palette.accent_soft);
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
-            icons::LOCK,
+            icons::VAULT,
             icon_font(26.0),
             palette.accent_text,
         );
@@ -258,9 +255,41 @@ fn show_field_label(ui: &mut egui::Ui, text: &str) -> egui::Id {
     label.id
 }
 
-fn show_wide_primary(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
-    let button = primary_button(ui, label).min_size(egui::vec2(ui.available_width(), 38.0));
-    ui.add_enabled(is_enabled, button).clicked()
+/// Unlock, filling the row, and "Use recovery key" beside it. Returns which was clicked.
+fn show_unlock_buttons(ui: &mut egui::Ui, can_unlock: bool) -> (bool, bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = BUTTON_GAP;
+        let unlock_width = ui.available_width() - RECOVERY_BUTTON_WIDTH - BUTTON_GAP;
+        let unlock = primary_button(ui, "Unlock vault");
+        let is_unlock_clicked =
+            show_centered_button(ui, unlock_width, unlock, can_unlock).clicked();
+        let recovery = egui::Button::new("Use recovery key").wrap_mode(egui::TextWrapMode::Extend);
+        let is_forgot_clicked =
+            show_centered_button(ui, RECOVERY_BUTTON_WIDTH, recovery, true).clicked();
+        (is_unlock_clicked, is_forgot_clicked)
+    })
+    .inner
+}
+
+/// A button `width` wide with its text in the middle. A button lines its text up with the
+/// layout around it, so it gets a centred layout of its own.
+fn show_centered_button(
+    ui: &mut egui::Ui,
+    width: f32,
+    button: egui::Button<'_>,
+    is_enabled: bool,
+) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, BUTTON_HEIGHT),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.add_enabled(
+                is_enabled,
+                button.min_size(egui::vec2(width, BUTTON_HEIGHT)),
+            )
+        },
+    )
+    .inner
 }
 
 fn show_progress_or_notice(

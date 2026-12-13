@@ -567,6 +567,11 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     harness.run();
     harness.get_by_label("Master password").type_text(PASSWORD);
     harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-locked-filled-{theme_name}"),
+    );
     harness.get_by_label("Unlock vault").click();
     for _ in 0..100 {
         harness.step();
