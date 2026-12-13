@@ -637,6 +637,7 @@ fn show_badged_input_row<R>(
 ) -> R {
     let right_margin = if badge.is_some() { BADGE_SPACE } else { 10 };
     let input = egui::TextEdit::singleline(text)
+        .align(egui::Align2::LEFT_CENTER)
         .font(egui::TextStyle::Monospace)
         .hint_text(hint)
         .margin(egui::Margin {

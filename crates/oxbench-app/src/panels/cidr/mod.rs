@@ -132,6 +132,7 @@ impl CidrCalculator {
                 .add_sized(
                     [ui.available_width(), FIELD_HEIGHT],
                     egui::TextEdit::singleline(&mut self.network_input)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id_salt("cidr_network")
                         .font(egui::TextStyle::Monospace)
                         .hint_text(NETWORK_HINT)
@@ -169,6 +170,7 @@ impl CidrCalculator {
             .add_sized(
                 [ui.available_width(), FIELD_HEIGHT],
                 egui::TextEdit::singleline(&mut self.check_input)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id_salt("cidr_check")
                     .font(egui::TextStyle::Monospace)
                     .hint_text("An address or a network")

@@ -431,6 +431,7 @@ pub(super) fn show_key_and_confirmation(
     ui.add_space(4.0);
     ui.add(
         egui::TextEdit::singleline(&mut form.last_group)
+            .align(egui::Align2::LEFT_CENTER)
             .id_salt("vault_recovery_confirm")
             .font(mono_font(15.0, Weight::Medium))
             .char_limit(4)

@@ -355,6 +355,7 @@ fn show_passphrase_options(ui: &mut egui::Ui, options: &mut PassphraseOptions) {
     let _ = ui
         .add(
             egui::TextEdit::singleline(&mut options.separator)
+                .align(egui::Align2::LEFT_CENTER)
                 .id_salt("passphrase_separator")
                 .font(egui::TextStyle::Monospace)
                 .desired_width(80.0),

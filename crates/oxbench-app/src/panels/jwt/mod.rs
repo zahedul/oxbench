@@ -227,6 +227,7 @@ impl JwtDecoder {
             .add_sized(
                 [ui.available_width(), FIELD_HEIGHT],
                 egui::TextEdit::singleline(&mut self.key_input)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id_salt("jwt_secret")
                     .font(egui::TextStyle::Monospace)
                     .hint_text("The shared secret")

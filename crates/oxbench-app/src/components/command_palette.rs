@@ -158,6 +158,7 @@ fn show_query_bar(ui: &mut egui::Ui, query: &mut String) -> egui::Response {
                 let field_width = ui.available_width() - ESC_CAP_WIDTH - 12.0;
                 let input = ui.add(
                     egui::TextEdit::singleline(query)
+                        .align(egui::Align2::LEFT_CENTER)
                         .frame(egui::Frame::NONE)
                         .hint_text("Search tools…")
                         .font(text_font(17.0, Weight::Regular))

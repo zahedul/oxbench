@@ -67,6 +67,7 @@ pub fn show_secret_field(
             show_input_row(
                 ui,
                 egui::TextEdit::singleline(text)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id(id)
                     // A frameless input takes its margin from the frame, not `margin`.
                     .frame(egui::Frame::NONE.inner_margin(egui::Margin {

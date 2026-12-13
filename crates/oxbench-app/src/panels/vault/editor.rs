@@ -729,6 +729,7 @@ fn show_text_input(
     };
     ui.add(
         egui::TextEdit::singleline(text)
+            .align(egui::Align2::LEFT_CENTER)
             .id(ui.make_persistent_id(id_salt))
             .font(font)
             .hint_text(hint)
@@ -999,6 +1000,7 @@ fn show_secret_input(
                 |ui| {
                     ui.add(
                         egui::TextEdit::singleline(value)
+                            .align(egui::Align2::LEFT_CENTER)
                             .id(id)
                             .frame(egui::Frame::NONE)
                             .font(egui::TextStyle::Monospace)
@@ -1164,6 +1166,7 @@ fn show_tags_input(ui: &mut egui::Ui, draft: &mut Draft, label: egui::Id) {
                 let input = ui
                     .add(
                         egui::TextEdit::singleline(&mut draft.tag_input)
+                            .align(egui::Align2::LEFT_CENTER)
                             .id_salt("vault_item_tag_input")
                             .frame(egui::Frame::NONE)
                             .hint_text("Add a tag")
@@ -1244,6 +1247,7 @@ fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
             let label_width = 180.0;
             let label = ui.add(
                 egui::TextEdit::singleline(&mut field.label)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id_salt(("vault_item_custom_label", index))
                     .hint_text("Label")
                     .desired_width(label_width),

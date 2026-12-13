@@ -271,6 +271,7 @@ impl BcryptTool {
             .add_sized(
                 [ui.available_width(), FIELD_HEIGHT],
                 egui::TextEdit::singleline(&mut self.verify_hash)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id_salt("bcrypt_verify_hash")
                     .font(egui::TextStyle::Monospace)
                     .hint_text("$2b$12$…")

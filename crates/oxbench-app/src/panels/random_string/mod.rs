@@ -160,6 +160,7 @@ impl RandomStringGenerator {
             let _ = ui
                 .add(
                     egui::TextEdit::singleline(&mut self.custom_alphabet)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id_salt("random_alphabet")
                         .font(egui::TextStyle::Monospace)
                         .hint_text("Characters to pick from")
@@ -177,6 +178,7 @@ impl RandomStringGenerator {
         let _ = ui
             .add(
                 egui::TextEdit::singleline(&mut read_only)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id_salt("random_preset_alphabet")
                     .font(egui::TextStyle::Monospace)
                     .desired_width(f32::INFINITY),

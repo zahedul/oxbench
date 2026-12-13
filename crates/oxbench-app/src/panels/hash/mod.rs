@@ -217,6 +217,7 @@ impl HashGenerator {
         }
         ui.add_space(4.0);
         let key_input = egui::TextEdit::singleline(&mut self.hmac_key)
+            .align(egui::Align2::LEFT_CENTER)
             .id_salt("hash_hmac_key")
             .font(egui::TextStyle::Monospace)
             .hint_text("Secret key");
@@ -309,6 +310,7 @@ impl HashGenerator {
                     }
                     ui.add(
                         egui::TextEdit::singleline(&mut self.expected_input)
+                            .align(egui::Align2::LEFT_CENTER)
                             .id_salt("hash_expected")
                             .font(egui::TextStyle::Monospace)
                             .hint_text("Paste a checksum to compare")

@@ -369,6 +369,7 @@ impl SavedClips {
             .add_sized(
                 [ui.available_width(), FIELD_HEIGHT],
                 egui::TextEdit::singleline(&mut self.draft_label)
+                    .align(egui::Align2::LEFT_CENTER)
                     .id_salt("saved_clips_label")
                     .hint_text(hint)
                     .align(egui::Align2::LEFT_CENTER),
@@ -422,6 +423,7 @@ impl SavedClips {
                 .add_sized(
                     [ui.available_width(), FIELD_HEIGHT],
                     egui::TextEdit::singleline(&mut self.query)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id_salt("saved_clips_search")
                         .hint_text("Labels, links and notes (not secrets)")
                         .align(egui::Align2::LEFT_CENTER),
@@ -601,6 +603,7 @@ fn show_label_editor(ui: &mut egui::Ui, edit: &mut LabelEdit) -> Option<RowActio
         .add_sized(
             [ui.available_width(), FIELD_HEIGHT],
             egui::TextEdit::singleline(&mut edit.label)
+                .align(egui::Align2::LEFT_CENTER)
                 .id_salt(("saved_clips_rename", &edit.id))
                 .align(egui::Align2::LEFT_CENTER),
         )
