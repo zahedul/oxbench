@@ -9,6 +9,7 @@ update check.
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Settings](#settings)
 - [The tools](#the-tools)
+- [The Vault](#the-vault)
 - [Saved Clips and your keychain](#saved-clips-and-your-keychain)
 - [Where your data lives](#where-your-data-lives)
 - [Troubleshooting](#troubleshooting)
@@ -42,6 +43,8 @@ On Windows and Linux, read Ctrl for ⌘ and Alt for ⌥.
 | ⌘K | Open the command palette |
 | ⌘1 to ⌘9 | Open favorite 1 to 9 |
 | ⌥⌘↓ / ⌥⌘↑ | Next / previous tool, in sidebar order |
+| ⌘E | Switch between Editor and Preview in the Markdown Previewer |
+| ⌘O / ⌘S | Open / save a file in the Markdown Previewer |
 | ⇧⌘Space | Bring Oxbench to the front from any app (Ctrl+Alt+Space elsewhere) |
 | ⌃⌘V | Save the clipboard to Saved Clips from any app (Ctrl+Alt+V elsewhere) |
 
@@ -79,6 +82,24 @@ Errors point to the line and column.
 **Unified**, with changed words highlighted. You can ignore case or whitespace, **Swap** the two
 sides, and **Copy patch** to copy a unified diff.
 
+**Markdown Previewer.** Write or paste Markdown in **Editor**, read it in **Preview**, or see
+both side by side in **Split** (⌘E switches between Editor and Preview). Opening a file or the
+sample shows the preview straight away. The toolbar counts lines, words, tables and diagrams.
+- The preview draws GitHub's tables, task lists, strikethrough and footnotes, coloured code
+  blocks, and Mermaid `erDiagram` blocks as boxes and lines. Other Mermaid diagrams show their
+  source.
+- **Outline**: the document's sections. The one you are reading is highlighted, and its number
+  shows above the preview. Click one to jump to it.
+- **Open…** (⌘O) and **Save…** (⌘S) read and write `.md` files.
+- **Copy HTML** copies the page as HTML. **Export** saves a standalone page, titled after the
+  first `#` heading, that looks right in any browser.
+- Links within the page, such as `[Install](#install)`, jump to that heading. Headings get
+  GitHub's anchors, or the one you give with `## Install {#setup}`.
+- Links to other Markdown files, such as `[Leave](leave.md#balance)`, open that file in the
+  previewer. Other links open in your browser.
+- Images aren't loaded, so nothing is fetched from the internet. The preview shows each image's
+  description instead.
+
 **IP / CIDR Calculator.** For IPv4 and IPv6:
 - **Subnetting**: what a network such as `10.0.0.0/22` covers: mask, first and last host, size.
 - **Split**: divide a network into smaller subnets.
@@ -105,6 +126,9 @@ bcrypt hash. Bcrypt is slow on purpose, so a high cost can take a few seconds.
 OpenSSH or PEM, with an optional comment. Shows the private key, the public key and the SHA256
 fingerprint. Copy each, or download it as a file that only you can read.
 
+**Vault.** Logins, API keys, SSH keys, databases, cloud accounts, `.env` files and secure notes,
+locked with a password only you know. See [below](#the-vault).
+
 **Saved Clips.** Keeps things someone sent you, such as a password, a token or a link, so you
 can find them later. See [below](#saved-clips-and-your-keychain).
 
@@ -123,6 +147,31 @@ margin, then download a PNG or SVG, or copy it.
 
 **Lorem Ipsum.** Placeholder paragraphs, sentences or words, as plain text or HTML, optionally
 starting with "Lorem ipsum…".
+
+## The Vault
+
+**First use.** Choose a vault password of at least 10 characters. Oxbench then shows a
+**recovery key**: 24 words. Write them down or keep them in another password manager. They are
+the only way back in if you forget the password; nobody, Oxbench included, can reset it for you.
+
+**Items.** Click **+ New item**, pick a type and fill in its fields. Each field can be marked
+secret: secret values stay hidden until you click the eye, and search never looks inside them.
+Add tags (such as `prod` or `staging`) to filter the list. Databases also show a ready-made
+connection string; copying it copies the real password.
+
+**Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
+unless you have copied something else by then.
+
+**Locking.** Click **Lock now** or press ⌘L. The vault also locks itself after 5 minutes without
+use. While it's locked, nothing in it can be read, even by Oxbench.
+
+**Forgot the password?** On the lock screen click **Use the recovery key**, type the 24 words in
+any case and choose a new password.
+
+**How it's kept.** The vault is one file, `vault.oxv`, encrypted with AES-256-GCM. The key comes
+from your password through Argon2id (64 MiB, 3 passes), so guessing passwords is slow. Your
+password and recovery key are never stored, and the vault never touches the network or the
+system keychain. Each save keeps the previous file as `vault.oxv.bak`.
 
 ## Saved Clips and your keychain
 
@@ -151,13 +200,15 @@ Saved Clips can't open until you allow it.
 | Favorites, recent tools, settings, theme | `app.ron` in Oxbench's data folder |
 | Saved clips (encrypted) | `saved-clips.vault` in the same folder |
 | The clips' key | Your system keychain, under "Oxbench Saved Clips" |
+| Vault (encrypted) | `vault.oxv`, and the previous save as `vault.oxv.bak`, in the same folder |
 
 The data folder is `~/Library/Application Support/Oxbench` on macOS,
 `%APPDATA%\Oxbench\data` on Windows and `~/.local/share/oxbench` on Linux.
 
 To start over, quit Oxbench and delete that folder. If you delete the folder, also delete the
 "Oxbench Saved Clips" keychain entry. If you delete only the keychain entry, the clips file
-can't be read any more.
+can't be read any more. Deleting the folder also deletes the vault: keep a copy of
+`vault.oxv` if you want to keep it.
 
 ## Troubleshooting
 

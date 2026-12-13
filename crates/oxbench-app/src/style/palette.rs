@@ -20,6 +20,8 @@ pub struct Palette {
     pub card: Color32,
     pub card_border: Color32,
     pub card_shadow: Color32,
+    /// Cards and tool tiles in the light theme's frosted-glass look (see `style::glass`).
+    pub card_glass: Color32,
     /// Opaque fill for menus and the command palette.
     pub background: Color32,
     /// Inputs.
@@ -110,6 +112,7 @@ pub const LIGHT: Palette = Palette {
     card: white(800),
     card_border: translucent(23, 32, 29, opacity(80)),
     card_shadow: translucent(23, 32, 29, opacity(50)),
+    card_glass: white(420),
     background: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     surface: Color32::from_rgb(0xFB, 0xFC, 0xFB),
     surface_hover: Color32::from_rgb(0xEE, 0xF1, 0xEF),
@@ -162,6 +165,7 @@ pub const DARK: Palette = Palette {
     card: white(45),
     card_border: white(90),
     card_shadow: translucent(0, 0, 0, opacity(300)),
+    card_glass: white(45),
     background: Color32::from_rgb(0x12, 0x15, 0x1A),
     surface: translucent(0, 0, 0, opacity(350)),
     surface_hover: white(80),

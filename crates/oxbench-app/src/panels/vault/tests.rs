@@ -1,0 +1,236 @@
+//! Drives the Vault headlessly: create, save the recovery key, add items, lock, unlock, reset.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use eframe::egui;
+use eframe::egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+
+use super::{Screen, VaultTool};
+use crate::backend::tasks::step_until;
+use crate::backend::vault::sealed::KdfCost;
+use crate::backend::vault::store::VaultStore;
+use crate::panels::tool::Tool;
+use crate::style::install_style;
+
+const TEST_COST: KdfCost = KdfCost {
+    memory_kib: 64,
+    passes: 1,
+    lanes: 1,
+};
+const PASSWORD: &str = "correct horse battery";
+
+fn temp_folder(name: &str) -> PathBuf {
+    let folder =
+        std::env::temp_dir().join(format!("oxbench-vault-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+fn open_vault_tool(folder: &Path, idle_limit: Duration) -> Harness<'static, VaultTool> {
+    let tool = VaultTool::new(VaultStore::in_folder(folder), TEST_COST, idle_limit);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1100.0, 1100.0))
+        .with_context_setup(install_style)
+        .build_ui_state(|ui, tool: &mut VaultTool| tool.ui(ui), tool);
+    harness.run();
+    harness
+}
+
+fn type_into(harness: &mut Harness<'_, VaultTool>, hint: &str, text: &str) {
+    harness.get_by_label(hint).focus();
+    harness.run();
+    harness.get_by_label(hint).type_text(text);
+    harness.run();
+}
+
+fn is_unlocked(tool: &VaultTool) -> bool {
+    matches!(tool.screen, Screen::Unlocked(_))
+}
+
+/// Creates a vault, saves the recovery key and opens it. Returns the recovery key's words.
+fn create_vault(harness: &mut Harness<'_, VaultTool>) -> String {
+    harness.get_by_label("Create your vault");
+    type_into(harness, "Vault password", PASSWORD);
+    type_into(harness, "Type it again", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Create vault")
+        .click();
+    step_until(harness, |tool| {
+        matches!(tool.screen, Screen::RecoveryKey { .. })
+    });
+    harness.get_by_label("Save your recovery key");
+    let Screen::RecoveryKey { key, .. } = &harness.state().screen else {
+        unreachable!();
+    };
+    let words = key.words().collect::<Vec<_>>().join(" ");
+    harness
+        .get_by_label("I've saved the recovery key somewhere safe")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Open vault")
+        .click();
+    harness.run();
+    assert!(is_unlocked(harness.state()));
+    words
+}
+
+fn session<'h>(harness: &'h mut Harness<'_, VaultTool>) -> &'h mut super::Session {
+    let Screen::Unlocked(session) = &mut harness.state_mut().screen else {
+        panic!("the vault should be open");
+    };
+    session
+}
+
+/// Opens New item, fills in a login through the form's state, and saves it with the button.
+fn add_login(harness: &mut Harness<'_, VaultTool>, name: &str, username: &str, password: &str) {
+    harness
+        .get_by_role_and_label(Role::Button, "+ New item")
+        .click();
+    harness.run();
+    let draft = session(harness).browser.draft.as_mut().unwrap();
+    name.clone_into(&mut draft.entry.name);
+    username.clone_into(&mut draft.entry.fields[1].value);
+    password.clone_into(&mut draft.entry.fields[2].value);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.run();
+}
+
+#[test]
+fn a_new_vault_saves_items_and_reopens_with_the_password() {
+    let folder = temp_folder("create");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    harness.get_by_label("No items yet. Add one with + New item.");
+    add_login(&mut harness, "GitHub", "ada", "s3cret-pass-word");
+    harness.get_by_label_contains("Saved \"GitHub\"");
+    harness.get_by_label("ada");
+    assert!(
+        harness.query_by_label("s3cret-pass-word").is_none(),
+        "the password is masked"
+    );
+
+    let file = std::fs::read(folder.join("vault.oxv")).unwrap();
+    assert!(!file.windows(16).any(|window| window == b"s3cret-pass-word"));
+
+    harness.get_by_label_contains("Lock now").click();
+    harness.run();
+    harness.get_by_label("Vault is locked");
+    type_into(&mut harness, "Master password", "wrong password!");
+    harness.key_press(egui::Key::Enter);
+    step_until(&mut harness, |tool| !tool.is_working());
+    harness.run();
+    harness.get_by_label("That password doesn't open this vault.");
+
+    type_into(&mut harness, "Master password", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut harness, is_unlocked);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "GitHub");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn revealing_and_copying_a_secret() {
+    let folder = temp_folder("reveal");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    add_login(&mut harness, "Mail", "me", "hunter2-hunter2");
+    harness.get_by_label("Show Password").click();
+    harness.run();
+    harness.get_by_label("hunter2-hunter2");
+    harness.get_by_label("Copy Password").click();
+    harness.run();
+    harness.get_by_label_contains("Copied Password.");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn search_finds_names_but_never_secret_values() {
+    let folder = temp_folder("search");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    add_login(&mut harness, "GitHub", "ada", "unique-secret-42");
+    add_login(&mut harness, "Mail", "me", "another-secret-7");
+    "unique-secret".clone_into(&mut session(&mut harness).browser.query);
+    harness.run();
+    harness.get_by_label("Nothing matches.");
+    "git".clone_into(&mut session(&mut harness).browser.query);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Mail")
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Button, "GitHub");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_vault_locks_itself_when_idle() {
+    let folder = temp_folder("idle");
+    let mut harness = open_vault_tool(&folder, Duration::from_millis(200));
+    create_vault(&mut harness);
+    std::thread::sleep(Duration::from_millis(300));
+    harness.run();
+    harness.get_by_label("Vault is locked");
+    harness.get_by_label_contains("without use");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_recovery_key_resets_a_forgotten_password() {
+    let folder = temp_folder("reset");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    let words = create_vault(&mut harness);
+    add_login(&mut harness, "Bank", "me", "bank-password-1");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::L);
+    harness.run();
+    harness.get_by_label("Use the recovery key").click();
+    harness.run();
+    type_into(&mut harness, "Recovery key", &words.to_uppercase());
+    type_into(&mut harness, "New password", "brand new password");
+    type_into(&mut harness, "Type it again", "brand new password");
+    harness
+        .get_by_role_and_label(Role::Button, "Reset password")
+        .click();
+    step_until(&mut harness, is_unlocked);
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Bank");
+    harness.get_by_label_contains("Password reset.");
+
+    let mut reopened = open_vault_tool(&folder, Duration::from_secs(300));
+    type_into(&mut reopened, "Master password", "brand new password");
+    reopened
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut reopened, is_unlocked);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_damaged_vault_is_reported_and_left_alone() {
+    let folder = temp_folder("damaged");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("vault.oxv");
+    std::fs::write(&path, b"OXVAULT\0\x01 not really a vault").unwrap();
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    type_into(&mut harness, "Master password", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut harness, |tool| !tool.is_working());
+    harness.run();
+    harness.get_by_label_contains("The vault file is damaged");
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"OXVAULT\0\x01 not really a vault"
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+}

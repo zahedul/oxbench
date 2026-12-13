@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/oxbench-core", "crates/oxbench-app"]
+members = ["crates/oxbench-app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,7 +15,7 @@ unsafe_code = "forbid"
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
-# The crates are internal (publish = false); CoreError already describes each failure.
+# The crate is internal (publish = false); CoreError already describes each failure.
 missing_errors_doc = "allow"
 
 # Optimises dependencies in debug builds too: RSA key generation and bcrypt are otherwise

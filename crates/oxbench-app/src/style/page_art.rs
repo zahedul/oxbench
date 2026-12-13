@@ -81,27 +81,35 @@ pub fn paint_page_art(
         frame,
         Stroke::new(PAGE_MOTIF_STROKE, colors.motif),
     ));
+    painter.extend(wave_shapes(area, palette, page));
+}
+
+/// The waves along the bottom of `area`. Cards draw them again under their frost.
+pub fn wave_shapes(area: Rect, palette: &Palette, page: usize) -> [Shape; 2] {
+    let colors = ArtColors::of(palette);
     let variation = page_variation(page);
-    painter.add(wave(
-        area,
-        Wave {
-            rise: 70.0,
-            height: 14.0,
-            cycles: 1.1,
-            phase: variation,
-        },
-        colors.back_wave,
-    ));
-    painter.add(wave(
-        area,
-        Wave {
-            rise: 38.0,
-            height: 10.0,
-            cycles: 1.7,
-            phase: variation * 1.6 + 1.7,
-        },
-        colors.front_wave,
-    ));
+    [
+        wave(
+            area,
+            Wave {
+                rise: 70.0,
+                height: 14.0,
+                cycles: 1.1,
+                phase: variation,
+            },
+            colors.back_wave,
+        ),
+        wave(
+            area,
+            Wave {
+                rise: 38.0,
+                height: 10.0,
+                cycles: 1.7,
+                phase: variation * 1.6 + 1.7,
+            },
+            colors.front_wave,
+        ),
+    ]
 }
 
 /// The tool's drawing in miniature at a card's right edge, stronger while hovered.

@@ -5,9 +5,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
 use super::OxbenchApp;
-use crate::registry::ToolId;
-use crate::tools::saved_clips::queue_capture;
-use crate::update_check::{UpdateChecker, UpdateStatus};
+use crate::backend::update_check::{UpdateChecker, UpdateStatus};
+use crate::panels::registry::ToolId;
+use crate::panels::saved_clips::queue_capture;
 
 fn launch() -> Harness<'static, OxbenchApp> {
     // The size the design is drawn at, so the whole sidebar is on screen.
@@ -150,7 +150,9 @@ fn clicking_a_section_title_folds_its_tools() {
     assert_eq!(sidebar_rows(&harness), 1);
     harness.get_by_label("Data & network").click();
     harness.run();
-    let data = crate::workspace::SidebarSection::Category(crate::registry::Category::Data);
+    let data = crate::backend::workspace::SidebarSection::Category(
+        crate::panels::registry::Category::Data,
+    );
     assert!(harness.state().workspace.is_collapsed(data));
     assert_eq!(sidebar_rows(&harness), 0);
 }
@@ -161,13 +163,13 @@ fn next_and_previous_tool_shortcuts_follow_the_sidebar() {
     let shortcut = Modifiers::COMMAND.plus(Modifiers::ALT);
     harness.key_press_modifiers(shortcut, Key::ArrowDown);
     harness.run();
-    let first = crate::registry::step_tool(None, 1);
+    let first = crate::panels::registry::step_tool(None, 1);
     assert_eq!(active_tool(&harness), Some(first));
     harness.key_press_modifiers(shortcut, Key::ArrowDown);
     harness.run();
     assert_eq!(
         active_tool(&harness),
-        Some(crate::registry::step_tool(Some(first), 1))
+        Some(crate::panels::registry::step_tool(Some(first), 1))
     );
     harness.key_press_modifiers(shortcut, Key::ArrowUp);
     harness.run();
@@ -343,6 +345,15 @@ fn render_compare_and_network_tools(
     harness
         .state_mut()
         .workspace
+        .open_tool(ToolId::MarkdownPreviewer);
+    harness.run();
+    harness.get_by_label("Load sample").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("markdown-{theme_name}"));
+
+    harness
+        .state_mut()
+        .workspace
         .open_tool(ToolId::CidrCalculator);
     harness.run();
     harness.get_by_label("Load sample").click();
@@ -401,6 +412,128 @@ fn render_step_eight_tools(
     harness.get_by_label("Done").click();
     harness.run();
     save_render(harness, output_dir, &format!("saved-clips-{theme_name}"));
+
+    render_vault(harness, output_dir, theme_name);
+}
+
+/// A vault with a few sample items, so the Vault renders look like real use.
+fn seed_sample_vault(password: &str) {
+    use crate::backend::vault::entries::{Entry, EntryKind, VaultContents};
+    use crate::backend::vault::sealed::{KdfCost, UnlockedVault};
+    use crate::backend::vault::store::VaultStore;
+
+    let now = chrono::Utc::now().timestamp();
+    let day = 86_400;
+    let item = |kind, name: &str, values: &[&str], tags: &[&str], age_days: i64| {
+        let mut entry = Entry::new(
+            ulid::Ulid::generate().to_string(),
+            kind,
+            name.to_owned(),
+            now,
+        );
+        for (field, value) in entry.fields.iter_mut().zip(values) {
+            (*value).clone_into(&mut field.value);
+        }
+        entry.tags = tags.iter().map(|tag| (*tag).to_owned()).collect();
+        entry.updated_at = now - age_days * day;
+        entry.last_used_at = now - age_days * 3600;
+        entry
+    };
+    let contents = VaultContents {
+        entries: vec![
+            item(
+                EntryKind::Database,
+                "Postgres · prod",
+                &[
+                    "Postgres",
+                    "db-prod.internal",
+                    "5432",
+                    "innocube",
+                    "app_rw",
+                    "Tq7!vR2#mZp9$Lw4xK8e",
+                ],
+                &["prod"],
+                0,
+            ),
+            item(
+                EntryKind::Login,
+                "GitHub",
+                &["github.com", "zahed", "hunter2-but-longer"],
+                &["personal"],
+                3,
+            ),
+            item(
+                EntryKind::ApiKey,
+                "Stripe · live",
+                &["Stripe", "sk_live_51Hx9aQ2f8Ke4f2a", "2027-06-30"],
+                &["prod"],
+                12,
+            ),
+            item(
+                EntryKind::SshKey,
+                "Bastion",
+                &["bastion.example.com", "22", "deploy"],
+                &["prod"],
+                30,
+            ),
+            item(
+                EntryKind::Cloud,
+                "AWS · staging",
+                &["AWS", "1234-5678-9012", "AKIAEXAMPLE", "wJalrXUtnFEMI"],
+                &["staging"],
+                45,
+            ),
+            item(
+                EntryKind::EnvFile,
+                "api/.env.local",
+                &["DATABASE_URL=postgres://localhost/dev\nREDIS_URL=redis://localhost"],
+                &["staging"],
+                5,
+            ),
+            item(
+                EntryKind::SecureNote,
+                "Router admin",
+                &["Admin page is at 192.168.1.1"],
+                &[],
+                60,
+            ),
+        ],
+    };
+    let cheap = KdfCost {
+        memory_kib: 64,
+        passes: 1,
+        lanes: 1,
+    };
+    let mut rng = rand::rng();
+    let created = UnlockedVault::create(password, cheap, &mut rng).unwrap();
+    let file = created
+        .vault
+        .seal(&contents.to_json().unwrap(), &mut rng)
+        .unwrap();
+    let folder = crate::panels::vault::vault_folder();
+    let _ = std::fs::remove_dir_all(&folder);
+    VaultStore::in_folder(&folder).write(&file).unwrap();
+}
+
+fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    const PASSWORD: &str = "sample vault password";
+    seed_sample_vault(PASSWORD);
+    harness.state_mut().workspace.open_tool(ToolId::Vault);
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-locked-{theme_name}"));
+    harness.get_by_label("Master password").focus();
+    harness.run();
+    harness.get_by_label("Master password").type_text(PASSWORD);
+    harness.run();
+    harness.get_by_label("Unlock vault").click();
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-{theme_name}"));
+    harness.get_by_label_contains("Lock now").click();
+    harness.run();
 }
 
 fn save_render(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, name: &str) {

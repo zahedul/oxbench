@@ -138,9 +138,16 @@ pub fn install_fonts(ctx: &egui::Context) {
         for weight in Weight::ALL {
             let name = font_name(face, weight);
             insert_weighted_font(&mut fonts, &name, face.bytes(), weight);
+            // Inter backs up the other faces: it has symbols they lack, such as ✓ and ✗.
+            let inter = font_name(Face::Inter, weight);
+            let backup = if face == Face::Inter {
+                vec![]
+            } else {
+                vec![inter]
+            };
             fonts.families.insert(
                 face.family(weight),
-                [vec![name], fallbacks.clone()].concat(),
+                [vec![name], backup, fallbacks.clone()].concat(),
             );
         }
     }

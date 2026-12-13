@@ -21,8 +21,8 @@ A Rust-made workbench for developers.
 
 | Category | Tools |
 |---|---|
-| Data & network | JSON Viewer, Epoch Converter, Text Compare, IP / CIDR Calculator |
-| Security | JWT Decoder, Hash Generator, Password Generator, Bcrypt, Key Pair Generator, Saved Clips |
+| Data & network | JSON Viewer, Epoch Converter, Text Compare, Markdown Previewer, IP / CIDR Calculator |
+| Security | JWT Decoder, Hash Generator, Password Generator, Bcrypt, Key Pair Generator, Vault, Saved Clips |
 | Generators | UUID / ULID, Random String, QR Generator, Lorem Ipsum |
 
 Everything runs on this device; no tool makes a network call.
@@ -44,8 +44,13 @@ bottom. Home's tool cards carry the same drawing in miniature. It is drawn in co
 
 ## Layout
 
-- `crates/oxbench-core`: pure tool logic, with no GUI dependency, fully unit-tested
-- `crates/oxbench-app`: the egui desktop shell and one UI module per tool
+One crate, `crates/oxbench-app`, with four folders under `src/`:
+
+- `components/`: reusable UI, from the top bar, sidebar and command palette to buttons and cards
+- `panels/`: the screens, home and one folder per tool
+- `backend/`: everything that isn't drawing: each tool's logic with its unit tests, settings,
+  files, background tasks, update checks, tray and global shortcut
+- `style/`: colours, fonts, icons and artwork
 
 ## Commands
 
@@ -122,9 +127,9 @@ To sign and notarise for every Mac, with an Apple Developer ID:
 
 ## Add a tool
 
-1. Logic and tests in `crates/oxbench-core/src/<tool>.rs`
-2. UI in `crates/oxbench-app/src/tools/<tool>/mod.rs`
-3. One entry in `crates/oxbench-app/src/registry.rs`
+1. Logic and tests in `crates/oxbench-app/src/backend/<tool>.rs`
+2. UI in `crates/oxbench-app/src/panels/<tool>/mod.rs`
+3. One entry in `crates/oxbench-app/src/panels/registry.rs`
 4. A line drawing in `crates/oxbench-app/src/style/motifs.rs`, sketched on a 100-unit square
 
 The compiler points out each place that still needs the new tool.
@@ -138,5 +143,9 @@ Bundled fonts in `assets/fonts/`, each with its licence file:
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL Open Font License 1.1)
 - [Phosphor Icons](https://phosphoricons.com/) (MIT)
 
+egui also bundles [Noto Emoji](https://github.com/googlefonts/noto-emoji) (SIL Open Font License
+1.1) and [emoji-icon-font](https://github.com/jslegers/emoji-icon-font) (MIT), so emoji in
+Markdown and other text draw.
+
 The app and menu bar icons in `assets/icons/` are the Oxbench mark (a ring over a bar), the
-same shapes `crates/oxbench-app/src/widgets/logo.rs` draws in the app.
+same shapes `crates/oxbench-app/src/components/logo.rs` draws in the app.
