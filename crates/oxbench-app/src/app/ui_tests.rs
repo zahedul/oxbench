@@ -449,7 +449,7 @@ fn seed_sample_vault(password: &str) {
                     "Postgres",
                     "db-prod.internal",
                     "5432",
-                    "innocube",
+                    "orders",
                     "app_rw",
                     "Tq7!vR2#mZp9$Lw4xK8e",
                 ],
@@ -459,7 +459,7 @@ fn seed_sample_vault(password: &str) {
             item(
                 EntryKind::Login,
                 "GitHub",
-                &["github.com", "zahed", "hunter2-but-longer"],
+                &["github.com", "ada", "hunter2-but-longer"],
                 &["personal"],
                 3,
             ),
@@ -952,7 +952,7 @@ fn render_new_database_item(
         (Role::TextInput, "Name", "Postgres, production"),
         (Role::TextInput, "Host", "db-prod.example.internal"),
         (Role::TextInput, "Port", "5432"),
-        (Role::TextInput, "Database", "innocube"),
+        (Role::TextInput, "Database", "orders"),
         (Role::TextInput, "Username", "app_rw"),
         (Role::PasswordInput, "Password", "Tq7!vR2#mZp9$Lw4xK8eB3nY"),
         (

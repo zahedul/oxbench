@@ -272,7 +272,7 @@ impl Entry {
             .find(|tag| ENVIRONMENTS.contains(tag))
     }
 
-    /// `postgres://app_rw:••••@db-prod.internal:5432/innocube` for a database with a host. With
+    /// `postgres://app_rw:••••@db-prod.internal:5432/orders` for a database with a host. With
     /// `is_masked` false the real password is used, for copying.
     pub fn connection_string(&self, is_masked: bool) -> Option<String> {
         if self.kind != EntryKind::Database {

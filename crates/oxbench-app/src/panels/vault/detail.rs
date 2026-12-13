@@ -235,7 +235,7 @@ fn show_value_box(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
         });
 }
 
-/// `postgres://app_rw:••••@db-prod.internal:5432/innocube` for databases; copies the real one.
+/// `postgres://app_rw:••••@db-prod.internal:5432/orders` for databases; copies the real one.
 fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
     let shown = entry.connection_string(true)?;
     show_caps_label(ui, "Connection string");
