@@ -687,7 +687,7 @@ fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
                     ui,
                     "vault_item_name",
                     &mut draft.entry.name,
-                    "Postgres, production",
+                    name_hint(draft.entry.kind),
                     false,
                 )
                 .labelled_by(label);
@@ -697,6 +697,20 @@ fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
             }
         },
     );
+}
+
+fn name_hint(kind: EntryKind) -> &'static str {
+    match kind {
+        EntryKind::Login => "GitHub",
+        EntryKind::ApiKey => "Stripe, live",
+        EntryKind::SshKey => "Bastion, deploy",
+        EntryKind::Database => "Postgres, production",
+        EntryKind::Cloud => "AWS, production",
+        EntryKind::EnvFile => ".env, staging",
+        EntryKind::Certificate => "api.example.com",
+        EntryKind::Wifi => "Home",
+        EntryKind::SecureNote => "Recovery codes, registrar",
+    }
 }
 
 fn show_text_input(

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use eframe::egui;
 
 use super::clipboard::copy_secret;
-use crate::components::icon_button::{icon_label_button, show_icon_button};
+use crate::components::icon_button::{ICON_BUTTON_SIZE, icon_label_button, show_icon_button};
 use crate::style::fonts::{Weight, mono_font};
 use crate::style::icons;
 use crate::style::palette::Palette;
@@ -15,7 +15,10 @@ use crate::style::palette::Palette;
 /// The formats an env file can be copied out in.
 pub const ENV_FORMATS: &[&str] = &[".env (KEY=value)", "Shell (export KEY=value)"];
 const KEY_SHARE: f32 = 0.4;
-const ROW_HEIGHT: f32 = 36.0;
+const ROW_HEIGHT: f32 = 32.0;
+/// Rows shown before the table scrolls, so a long file doesn't push the rest of the form away.
+const VISIBLE_ROWS: f32 = 6.0;
+const CELL_FONT_SIZE: f32 = 12.5;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Line {
@@ -122,25 +125,31 @@ fn show_rows(ui: &mut egui::Ui, lines: &mut Vec<Line>, revealed: &mut HashSet<us
             ui.spacing_mut().item_spacing.y = 0.0;
             show_header(ui);
             let mut ordinal = 0;
-            for (index, line) in lines.iter_mut().enumerate() {
-                let Line::Variable { key, value } = line else {
-                    continue;
-                };
-                let (line_rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), 1.0),
-                    egui::Sense::hover(),
-                );
-                ui.painter().rect_filled(line_rect, 0.0, palette.border);
-                let row = show_row(ui, ordinal, key, value, revealed.contains(&ordinal));
-                is_changed |= row.is_changed;
-                if row.is_toggled && !revealed.remove(&ordinal) {
-                    revealed.insert(ordinal);
-                }
-                if row.is_removed {
-                    removed = Some(index);
-                }
-                ordinal += 1;
-            }
+            egui::ScrollArea::vertical()
+                .id_salt("vault_env_rows")
+                .max_height(VISIBLE_ROWS * (ROW_HEIGHT + 1.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for (index, line) in lines.iter_mut().enumerate() {
+                        let Line::Variable { key, value } = line else {
+                            continue;
+                        };
+                        let (line_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 1.0),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().rect_filled(line_rect, 0.0, palette.border);
+                        let row = show_row(ui, ordinal, key, value, revealed.contains(&ordinal));
+                        is_changed |= row.is_changed;
+                        if row.is_toggled && !revealed.remove(&ordinal) {
+                            revealed.insert(ordinal);
+                        }
+                        if row.is_removed {
+                            removed = Some(index);
+                        }
+                        ordinal += 1;
+                    }
+                });
             if ordinal == 0 {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -162,6 +171,16 @@ fn show_header(ui: &mut egui::Ui) {
     let palette = Palette::of(ui);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+    let corner = ui.visuals().widgets.inactive.corner_radius;
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius {
+            sw: 0,
+            se: 0,
+            ..corner
+        },
+        palette.tile,
+    );
     let font = mono_font(10.5, Weight::Semibold);
     let value_left = rect.left() + rect.width() * KEY_SHARE;
     for (left, text) in [(rect.left() + 14.0, "KEY"), (value_left + 14.0, "VALUE")] {
@@ -198,16 +217,19 @@ fn show_row(
         egui::vec2(width, ROW_HEIGHT),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
+            let is_hovered = ui.rect_contains_pointer(ui.max_rect());
             ui.spacing_mut().item_spacing.x = 0.0;
+            // Table rows are denser than form fields; the global input height would double them.
+            ui.spacing_mut().interact_size.y = ROW_HEIGHT;
             let cell = || egui::Frame::NONE.inner_margin(egui::Margin::symmetric(14, 0));
             let key_edit = egui::TextEdit::singleline(key)
                 .id_salt(("vault_env_key", ordinal))
                 .frame(cell())
-                .font(egui::TextStyle::Monospace)
+                .font(mono_font(CELL_FONT_SIZE, Weight::Regular))
                 .hint_text("KEY")
                 .min_size(egui::vec2(0.0, ROW_HEIGHT))
                 .align(egui::Align2::LEFT_CENTER)
-                .desired_width(width * KEY_SHARE - 28.0);
+                .desired_width(width * KEY_SHARE);
             let key_response = ui.add(key_edit);
             name_for_screen_readers(ui, &key_response, "Variable name");
             outcome.is_changed |= key_response.changed();
@@ -215,12 +237,12 @@ fn show_row(
             let value_edit = egui::TextEdit::singleline(value)
                 .id_salt(("vault_env_value", ordinal))
                 .frame(cell())
-                .font(egui::TextStyle::Monospace)
+                .font(mono_font(CELL_FONT_SIZE, Weight::Regular))
                 .password(!is_revealed)
                 .hint_text("value")
                 .min_size(egui::vec2(0.0, ROW_HEIGHT))
                 .align(egui::Align2::LEFT_CENTER)
-                .desired_width((ui.available_width() - buttons_width - 28.0).max(40.0));
+                .desired_width((ui.available_width() - buttons_width).max(40.0));
             let value_response = ui.add(value_edit);
             name_for_screen_readers(ui, &value_response, "Variable value");
             outcome.is_changed |= value_response.changed();
@@ -232,8 +254,13 @@ fn show_row(
                 } else {
                     key.as_str()
                 };
-                outcome.is_removed =
-                    show_icon_button(ui, icons::TRASH, &format!("Remove {name}")).clicked();
+                // Only the eye shows at rest, as in the design; delete appears on the row in use.
+                if is_hovered {
+                    outcome.is_removed =
+                        show_icon_button(ui, icons::TRASH, &format!("Remove {name}")).clicked();
+                } else {
+                    ui.add_space(ICON_BUTTON_SIZE);
+                }
                 let (icon, caption) = if is_revealed {
                     (icons::EYE_SLASH, format!("Hide {name}"))
                 } else {
