@@ -11,6 +11,8 @@ pub mod paint;
 pub mod palette;
 pub mod theme;
 mod visuals;
+
+pub use visuals::paint_edge_fades;
 pub mod window;
 
 use eframe::egui;

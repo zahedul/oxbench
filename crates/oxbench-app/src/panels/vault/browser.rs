@@ -23,6 +23,7 @@ use crate::panels::markdown::PreviewState;
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
 use crate::style::layout::{VAULT_SINGLE_PANE_BELOW, VAULT_TYPES_PANE_FROM};
+use crate::style::paint_edge_fades;
 use crate::style::palette::Palette;
 
 const TYPES_WIDTH: f32 = 200.0;
@@ -553,7 +554,7 @@ fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2, f
                 });
                 return;
             }
-            egui::ScrollArea::vertical()
+            let output = egui::ScrollArea::vertical()
                 .id_salt("vault_items_scroll")
                 .auto_shrink(false)
                 .show(ui, |ui| {
@@ -573,6 +574,7 @@ fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2, f
                             }
                         });
                 });
+            paint_edge_fades(ui, &output, Palette::of(ui).card);
         },
     );
 }

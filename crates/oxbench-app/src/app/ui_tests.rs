@@ -566,6 +566,35 @@ fn render_responsive_screenshots() {
         harness.run();
         save_render(&mut harness, &output_dir, &name("vault-settings"));
     }
+    render_scrolled_list(&output_dir);
+}
+
+/// The vault list in a short window, scrolled part-way with the pointer over it, so the bar and
+/// both edge fades show.
+fn render_scrolled_list(output_dir: &str) {
+    const PASSWORD: &str = "sample vault password";
+    seed_sample_vault(PASSWORD);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 520.0))
+        .with_theme(egui::Theme::Light)
+        .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+    harness.state_mut().workspace.open_tool(ToolId::Vault);
+    harness.run();
+    harness.get_by_label("Master password").focus();
+    harness.run();
+    harness.get_by_label("Master password").type_text(PASSWORD);
+    harness.run();
+    harness.get_by_label("Unlock vault").click();
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.run();
+    harness.get_by_label_contains("Bastion").scroll_to_me();
+    harness.run();
+    harness.get_by_label_contains("Bastion").hover();
+    harness.run();
+    save_render(&mut harness, output_dir, "scroll-list");
 }
 
 /// The first-use wizard, in an app with no vault yet.

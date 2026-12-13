@@ -8,6 +8,7 @@ use crate::components::key_cap::show_key_cap;
 use crate::panels::registry::{Category, ToolId, ToolMeta, search_tools};
 use crate::style::fonts::{Weight, semibold_family, text_font};
 use crate::style::icons::{self, icon_text};
+use crate::style::paint_edge_fades;
 use crate::style::palette::Palette;
 
 const PALETTE_WIDTH: f32 = 600.0;
@@ -178,7 +179,7 @@ fn show_results(ui: &mut egui::Ui, list: &ResultList<'_>, query: &str) -> Option
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(8, 8))
         .show(ui, |ui| {
-            egui::ScrollArea::vertical()
+            let output = egui::ScrollArea::vertical()
                 .max_height(RESULTS_HEIGHT)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -207,6 +208,7 @@ fn show_results(ui: &mut egui::Ui, list: &ResultList<'_>, query: &str) -> Option
                         }
                     }
                 });
+            paint_edge_fades(ui, &output, Palette::of(ui).background);
         });
     chosen
 }
