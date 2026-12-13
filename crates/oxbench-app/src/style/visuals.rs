@@ -43,7 +43,31 @@ pub fn apply_visuals(ctx: &egui::Context) {
         spacing.icon_spacing = 7.0;
         spacing.icon_width = 16.0;
         spacing.icon_width_inner = 9.0;
+        spacing.scroll = scroll_style();
     });
+}
+
+/// A thin rounded bar in its own gutter, so it never sits on top of a card's edge. Like macOS, it
+/// shows only while the pointer is over the scrolling area, in the text colour, darker while
+/// hovered or dragged.
+fn scroll_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        floating: true,
+        bar_width: 6.0,
+        floating_width: 4.0,
+        floating_allocated_width: 12.0,
+        bar_inner_margin: 4.0,
+        bar_outer_margin: 2.0,
+        handle_min_length: 24.0,
+        foreground_color: true,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        dormant_handle_opacity: 0.0,
+        active_handle_opacity: 0.45,
+        interact_handle_opacity: 0.7,
+        ..egui::style::ScrollStyle::floating()
+    }
 }
 
 fn build_visuals(palette: &Palette, base: Visuals) -> Visuals {

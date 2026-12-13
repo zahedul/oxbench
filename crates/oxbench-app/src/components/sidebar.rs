@@ -43,6 +43,8 @@ pub fn show_sidebar(
         .show_separator_line(false)
         .frame(egui::Frame::default())
         .show(ui, show_privacy_footer);
+    // The bar floats over the sidebar's own right padding, so the rows keep their full width.
+    ui.spacing_mut().scroll.floating_allocated_width = 0.0;
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
