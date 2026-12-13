@@ -1049,10 +1049,19 @@ fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let Some(shown) = entry.connection_string(true) else {
-                ui.label(
-                    egui::RichText::new("Fill in the host to build it.")
-                        .font(text_font(13.0, Weight::Regular))
-                        .color(palette.text_faint),
+                // As tall as the row with its Copy button, so the box doesn't shrink while empty.
+                let height = ui.spacing().interact_size.y;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), height),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_height(height);
+                        ui.label(
+                            egui::RichText::new("Fill in the host to build it.")
+                                .font(text_font(13.0, Weight::Regular))
+                                .color(palette.text_faint),
+                        );
+                    },
                 );
                 return;
             };

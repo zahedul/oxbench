@@ -657,6 +657,13 @@ fn render_new_database_item(
         .get_by_role_and_label(Role::Button, "Database")
         .click();
     harness.run();
+    harness.get_by_label("Connection string").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-item-empty-{theme_name}"),
+    );
     for (role, label, text) in [
         (Role::TextInput, "Name", "Postgres, production"),
         (Role::TextInput, "Host", "db-prod.example.internal"),
