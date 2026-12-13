@@ -7,17 +7,18 @@ use eframe::egui;
 
 use super::browser::kind_glyph;
 use super::clipboard::copy_secret;
+use crate::backend::markdown::document::parse_document;
 use crate::backend::password::check_strength;
-use crate::backend::vault::entries::{Entry, EntryKind, Field, VaultContents};
+use crate::backend::vault::entries::{Entry, Field, VaultContents};
 use crate::components::glyph_tile::{TileSize, TileTone, show_glyph_tile};
 use crate::components::icon_button::{show_icon_button, show_small_button};
+use crate::panels::markdown::{PreviewState, show_inline_markdown};
 use crate::style::fonts::{Weight, mono_font, text_font};
 use crate::style::icons;
 use crate::style::palette::Palette;
 
 /// Long values and secrets take a full row; short ones sit two to a row.
 const SHORT_VALUE_CHARS: usize = 28;
-const ROTATION_DAYS: i64 = 90;
 const SECONDS_PER_DAY: i64 = 86_400;
 const MASK: &str = "••••••••••••••••";
 
@@ -32,6 +33,7 @@ pub fn show_detail(
     entry: &Entry,
     contents: &VaultContents,
     revealed: &mut HashSet<(String, usize)>,
+    notes_view: &mut PreviewState,
 ) -> Option<DetailAction> {
     let mut action = None;
     let now = chrono::Utc::now().timestamp();
@@ -49,17 +51,15 @@ pub fn show_detail(
             if let Some(copied) = show_connection_string(ui, entry) {
                 action = Some(DetailAction::Copied(copied));
             }
-            show_password_cards(ui, entry, contents, now);
+            show_fact_cards(ui, entry, contents, now);
             if !entry.notes.trim().is_empty() {
                 ui.add_space(16.0);
                 show_caps_label(ui, "Notes");
-                ui.add_space(4.0);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(&entry.notes).font(text_font(13.0, Weight::Regular)),
-                    )
-                    .wrap(),
-                );
+                ui.add_space(6.0);
+                let blocks = parse_document(&entry.notes);
+                if let Some(link) = show_inline_markdown(ui, &blocks, notes_view) {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(link));
+                }
             }
         });
     action
@@ -234,26 +234,7 @@ fn show_value_box(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
 
 /// `postgres://app_rw:••••@db-prod.internal:5432/innocube` for databases; copies the real one.
 fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
-    if entry.kind != EntryKind::Database {
-        return None;
-    }
-    let host = entry.field("Host")?;
-    let engine = entry.field("Engine").unwrap_or("postgres").to_lowercase();
-    let user = entry.field("Username").unwrap_or_default();
-    let password = entry.field("Password").unwrap_or_default();
-    let port = entry
-        .field("Port")
-        .map_or_else(String::new, |port| format!(":{port}"));
-    let database = entry
-        .field("Database")
-        .map_or_else(String::new, |name| format!("/{name}"));
-    let credentials = |secret: &str| match (user.is_empty(), password.is_empty()) {
-        (true, _) => String::new(),
-        (false, true) => format!("{user}@"),
-        (false, false) => format!("{user}:{secret}@"),
-    };
-    let shown = format!("{engine}://{}{host}{port}{database}", credentials("••••"));
-    let real = format!("{engine}://{}{host}{port}{database}", credentials(password));
+    let shown = entry.connection_string(true)?;
     show_caps_label(ui, "Connection string");
     ui.add_space(4.0);
     let mut is_copied = false;
@@ -269,7 +250,9 @@ fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
                 );
             },
             |ui| {
-                if show_icon_button(ui, icons::COPY, "Copy connection string").clicked() {
+                if show_icon_button(ui, icons::COPY, "Copy connection string").clicked()
+                    && let Some(real) = entry.connection_string(false)
+                {
                     copy_secret(ui.ctx(), &real, true);
                     is_copied = true;
                 }
@@ -280,45 +263,51 @@ fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
     is_copied.then(|| "the connection string".to_owned())
 }
 
-/// Strength and rotation, for items that hold a password.
-fn show_password_cards(ui: &mut egui::Ui, entry: &Entry, contents: &VaultContents, now: i64) {
-    let Some(password) = entry.fields.iter().find(|field| {
+/// Password strength, for items with a password, and the rotation reminder when one is set.
+fn show_fact_cards(ui: &mut egui::Ui, entry: &Entry, contents: &VaultContents, now: i64) {
+    let mut cards: Vec<(&str, bool, String, String)> = Vec::new();
+    if let Some(password) = entry.fields.iter().find(|field| {
         field.is_secret && field.label.eq_ignore_ascii_case("password") && !field.value.is_empty()
-    }) else {
-        return;
-    };
-    let strength = check_strength(&password.value);
-    let reuse = contents.reuse_count(&entry.id, &password.value);
-    let length = password.value.chars().count();
-    let reuse_text = match reuse {
-        0 => "never reused".to_owned(),
-        1 => "also used by 1 other item".to_owned(),
-        count => format!("also used by {count} other items"),
-    };
-    let is_healthy = strength.score >= 3 && reuse == 0;
-    let health_title = format!("{} password", capitalize(strength.label));
-    let days_left = ROTATION_DAYS - (now - entry.updated_at) / SECONDS_PER_DAY;
-    let rotation_title = if days_left >= 0 {
-        format!("Rotate in {days_left} days")
-    } else {
-        format!("Rotation overdue by {} days", -days_left)
-    };
-    ui.add_space(4.0);
-    ui.columns(2, |columns| {
-        show_fact_card(
-            &mut columns[0],
+    }) {
+        let strength = check_strength(&password.value);
+        let reuse = contents.reuse_count(&entry.id, &password.value);
+        let reuse_text = match reuse {
+            0 => "never reused".to_owned(),
+            1 => "also used by 1 other item".to_owned(),
+            count => format!("also used by {count} other items"),
+        };
+        cards.push((
             icons::CHECK_CIRCLE,
-            is_healthy,
-            &health_title,
-            &format!("{length} characters · {reuse_text}"),
-        );
-        show_fact_card(
-            &mut columns[1],
+            strength.score >= 3 && reuse == 0,
+            format!("{} password", capitalize(strength.label)),
+            format!(
+                "{} characters · {reuse_text}",
+                password.value.chars().count()
+            ),
+        ));
+    }
+    if let Some(rotation_days) = entry.rotation_days {
+        let days_left = i64::from(rotation_days) - (now - entry.updated_at) / SECONDS_PER_DAY;
+        let title = if days_left >= 0 {
+            format!("Rotate in {days_left} days")
+        } else {
+            format!("Rotation overdue by {} days", -days_left)
+        };
+        cards.push((
             icons::ARROWS_CLOCKWISE,
             days_left >= 0,
-            &rotation_title,
-            &format!("{ROTATION_DAYS}-day reminder"),
-        );
+            title,
+            format!("{rotation_days}-day reminder"),
+        ));
+    }
+    if cards.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.columns(cards.len(), |columns| {
+        for (column, (icon, is_good, title, detail)) in columns.iter_mut().zip(&cards) {
+            show_fact_card(column, icon, *is_good, title, detail);
+        }
     });
 }
 

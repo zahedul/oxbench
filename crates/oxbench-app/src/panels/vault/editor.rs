@@ -1,21 +1,276 @@
-//! Adding or editing an item: its type, name, fields (any of which can be secret), tags and
-//! notes.
+//! Adding or editing an item, as designed: the types on the left, and on the right a form laid out
+//! for the chosen type, with its environment, rotation reminder, notes, tags and custom fields.
+
+use std::collections::HashSet;
 
 use eframe::egui;
 
-use crate::backend::vault::entries::{Entry, EntryKind, Field};
-use crate::components::chip::{show_bare_switch, show_chip};
-use crate::components::icon_button::{primary_button, show_small_button};
-use crate::style::fonts::{Weight, mono_font};
+use super::browser::kind_glyph;
+use super::clipboard::copy_secret;
+use super::setup_wizard::show_strength_bar;
+use crate::backend::password::{PasswordSpec, check_strength, generate_password};
+use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
+use crate::components::card::card_frame;
+use crate::components::icon_button::{icon_label_button, primary_button, show_icon_button};
+use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
+use crate::style::icons;
 use crate::style::palette::Palette;
 
-const LABEL_WIDTH: f32 = 130.0;
+const TYPE_CARD_WIDTH: f32 = 270.0;
+const CARD_GAP: f32 = 14.0;
+const CELL_GAP: f32 = 14.0;
+const ROW_GAP: f32 = 4.0;
+const FOOTER_HEIGHT: f32 = 56.0;
+const GENERATED_LENGTH: usize = 24;
+const SAVE_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
+const FOOTER: &str = "STORED ONLY ON THIS DEVICE · AES-256-GCM";
+
+const ENGINES: &[&str] = &[
+    "Postgres",
+    "MySQL",
+    "MariaDB",
+    "SQL Server",
+    "MongoDB",
+    "Redis",
+    "SQLite",
+    "Other",
+];
+const PROVIDERS: &[&str] = &[
+    "AWS",
+    "Google Cloud",
+    "Azure",
+    "DigitalOcean",
+    "Cloudflare",
+    "Other",
+];
+const WIFI_SECURITY: &[&str] = &["WPA3", "WPA2", "WEP", "None"];
+const YES_NO: &[&str] = &["No", "Yes"];
+const ROTATIONS: &[(Option<u32>, &str)] = &[
+    (None, "Never"),
+    (Some(30), "Every 30 days"),
+    (Some(60), "Every 60 days"),
+    (Some(90), "Every 90 days"),
+    (Some(180), "Every 180 days"),
+    (Some(365), "Every year"),
+];
+
+#[derive(Clone, Copy)]
+enum Input {
+    Text,
+    Mono,
+    Secret {
+        can_generate: bool,
+    },
+    Multiline {
+        is_mono: bool,
+    },
+    Choice(&'static [&'static str]),
+    /// The rotation reminder, which isn't a field but sits in the grid like one.
+    Rotation,
+    /// The database connection string, built from the other fields.
+    ConnectionString,
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    label: &'static str,
+    input: Input,
+    /// The share of the row's width, from 0 to 1.
+    share: f32,
+    is_required: bool,
+    hint: &'static str,
+}
+
+const fn cell(label: &'static str, input: Input, share: f32, hint: &'static str) -> Cell {
+    Cell {
+        label,
+        input,
+        share,
+        is_required: false,
+        hint,
+    }
+}
+
+const fn required(label: &'static str, input: Input, share: f32, hint: &'static str) -> Cell {
+    Cell {
+        is_required: true,
+        ..cell(label, input, share, hint)
+    }
+}
+
+const ROTATION: Cell = cell("Rotation reminder", Input::Rotation, 0.5, "");
+const GENERATED_SECRET: Input = Input::Secret { can_generate: true };
+const SECRET: Input = Input::Secret {
+    can_generate: false,
+};
+const MONO_LINES: Input = Input::Multiline { is_mono: true };
+
+/// The rows of fields for each kind, below the name and above the notes.
+#[expect(
+    clippy::too_many_lines,
+    reason = "every type's rows side by side in one table are easiest to compare"
+)]
+fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
+    match kind {
+        EntryKind::Login => {
+            const {
+                &[
+                    &[cell("Website", Input::Mono, 1.0, "github.com")],
+                    &[required("Username", Input::Mono, 0.5, "ada"), ROTATION],
+                    &[required("Password", GENERATED_SECRET, 1.0, "")],
+                ]
+            }
+        }
+        EntryKind::ApiKey => {
+            const {
+                &[
+                    &[
+                        cell("Service", Input::Text, 0.4, "Stripe"),
+                        cell("Expires", Input::Mono, 0.3, "2027-06-30"),
+                        Cell {
+                            share: 0.3,
+                            ..ROTATION
+                        },
+                    ],
+                    &[required("Key", SECRET, 1.0, "")],
+                ]
+            }
+        }
+        EntryKind::SshKey => {
+            const {
+                &[
+                    &[
+                        required("Host", Input::Mono, 0.6, "bastion.example.com"),
+                        cell("Port", Input::Mono, 0.15, "22"),
+                        cell("User", Input::Mono, 0.25, "deploy"),
+                    ],
+                    &[required(
+                        "Private key",
+                        SECRET_LINES,
+                        1.0,
+                        "-----BEGIN OPENSSH PRIVATE KEY-----",
+                    )],
+                    &[cell("Passphrase", SECRET, 0.5, ""), ROTATION],
+                    &[cell("Public key", MONO_LINES, 1.0, "ssh-ed25519 AAAA…")],
+                ]
+            }
+        }
+        EntryKind::Database => {
+            const {
+                &[
+                    &[
+                        cell("Engine", Input::Choice(ENGINES), 0.2, ""),
+                        required("Host", Input::Mono, 0.42, "db-prod.example.internal"),
+                        cell("Port", Input::Mono, 0.13, "5432"),
+                        cell("Database", Input::Mono, 0.25, "app"),
+                    ],
+                    &[required("Username", Input::Mono, 0.5, "app_rw"), ROTATION],
+                    &[required("Password", GENERATED_SECRET, 1.0, "")],
+                    &[cell("Connection string", Input::ConnectionString, 1.0, "")],
+                ]
+            }
+        }
+        EntryKind::Cloud => {
+            const {
+                &[
+                    &[
+                        cell("Provider", Input::Choice(PROVIDERS), 0.3, ""),
+                        cell("Account", Input::Mono, 0.4, "1234-5678-9012"),
+                        cell("Region", Input::Mono, 0.3, "eu-west-1"),
+                    ],
+                    &[cell("Access key ID", Input::Mono, 1.0, "AKIA…")],
+                    &[required("Secret access key", SECRET, 1.0, "")],
+                    &[cell("Console URL", Input::Mono, 0.5, "https://…"), ROTATION],
+                ]
+            }
+        }
+        EntryKind::EnvFile => {
+            const {
+                &[&[required(
+                    "Variables",
+                    SECRET_LINES,
+                    1.0,
+                    "DATABASE_URL=postgres://…",
+                )]]
+            }
+        }
+        EntryKind::Certificate => {
+            const {
+                &[
+                    &[
+                        required("Common name", Input::Mono, 0.5, "api.example.com"),
+                        cell("Issuer", Input::Text, 0.25, "Let's Encrypt"),
+                        cell("Expires", Input::Mono, 0.25, "2027-06-30"),
+                    ],
+                    &[cell(
+                        "Certificate",
+                        MONO_LINES,
+                        1.0,
+                        "-----BEGIN CERTIFICATE-----",
+                    )],
+                    &[cell(
+                        "Private key",
+                        SECRET_LINES,
+                        1.0,
+                        "-----BEGIN PRIVATE KEY-----",
+                    )],
+                    &[cell("Passphrase", SECRET, 0.5, "")],
+                ]
+            }
+        }
+        EntryKind::Wifi => {
+            const {
+                &[
+                    &[
+                        required("Network name", Input::Text, 0.6, "Home"),
+                        cell("Security", Input::Choice(WIFI_SECURITY), 0.4, ""),
+                    ],
+                    &[cell("Password", GENERATED_SECRET, 1.0, "")],
+                    &[cell("Hidden network", Input::Choice(YES_NO), 0.3, "")],
+                ]
+            }
+        }
+        EntryKind::SecureNote => {
+            const {
+                &[&[required(
+                    "Note",
+                    Input::Multiline { is_mono: false },
+                    1.0,
+                    "",
+                )]]
+            }
+        }
+    }
+}
+
+/// Multi-line secrets, such as private keys: masked until shown, like single-line ones.
+const SECRET_LINES: Input = Input::Multiline { is_mono: true };
+
+fn is_secret_input(cell: &Cell, kind: EntryKind) -> bool {
+    match cell.input {
+        Input::Secret { .. } => true,
+        Input::Multiline { .. } => kind
+            .template()
+            .iter()
+            .any(|(label, is_secret)| *label == cell.label && *is_secret),
+        _ => false,
+    }
+}
+
+fn field_cells(kind: EntryKind) -> impl Iterator<Item = &'static Cell> {
+    layout(kind)
+        .iter()
+        .flat_map(|row| row.iter())
+        .filter(|cell| !matches!(cell.input, Input::Rotation | Input::ConnectionString))
+}
 
 pub struct Draft {
     pub(super) entry: Entry,
-    pub(super) tags_text: String,
+    tag_input: String,
     is_new: bool,
-    is_revealed: bool,
+    /// Secret fields shown in plain text while editing, by field index.
+    revealed: HashSet<usize>,
     is_confirming_delete: bool,
 }
 
@@ -23,60 +278,109 @@ pub enum EditorAction {
     Save(Entry),
     Delete(String),
     Cancel,
+    /// What was copied, such as "the connection string".
+    Copied(String),
 }
 
 impl Draft {
     pub fn new_entry(kind: EntryKind) -> Self {
         let now = chrono::Utc::now().timestamp();
-        Self {
+        let mut draft = Self {
             entry: Entry::new(ulid::Ulid::generate().to_string(), kind, String::new(), now),
-            tags_text: String::new(),
+            tag_input: String::new(),
             is_new: true,
-            is_revealed: false,
+            revealed: HashSet::new(),
             is_confirming_delete: false,
-        }
+        };
+        draft.fill_layout_fields();
+        draft
     }
 
     pub fn editing(entry: &Entry) -> Self {
-        Self {
-            tags_text: entry.tags.join(", "),
+        let mut draft = Self {
             entry: entry.clone(),
+            tag_input: String::new(),
             is_new: false,
-            is_revealed: false,
+            revealed: HashSet::new(),
             is_confirming_delete: false,
+        };
+        draft.fill_layout_fields();
+        draft
+    }
+
+    /// Adds any field the form shows but the entry lacks, and picks the first option of empty
+    /// choices, so every cell has a field to edit.
+    fn fill_layout_fields(&mut self) {
+        let kind = self.entry.kind;
+        for cell in field_cells(kind) {
+            let index = self.field_index(cell.label).unwrap_or_else(|| {
+                self.entry.fields.push(Field {
+                    label: cell.label.to_owned(),
+                    value: String::new(),
+                    is_secret: is_secret_input(cell, kind),
+                });
+                self.entry.fields.len() - 1
+            });
+            if let Input::Choice(options) = cell.input {
+                let field = &mut self.entry.fields[index];
+                if field.value.is_empty() {
+                    options[0].clone_into(&mut field.value);
+                }
+            }
         }
     }
 
-    pub const fn is_new(&self) -> bool {
-        self.is_new
-    }
-
-    /// Switches a new item's type, starting from that type's fields unless some are filled in.
-    fn change_kind(&mut self, kind: EntryKind) {
-        let has_values = self
-            .entry
+    fn field_index(&self, label: &str) -> Option<usize> {
+        self.entry
             .fields
             .iter()
-            .any(|field| !field.value.is_empty());
-        let fresh = Entry::new(
-            self.entry.id.clone(),
-            kind,
-            self.entry.name.clone(),
-            self.entry.created_at,
-        );
+            .position(|field| field.label.eq_ignore_ascii_case(label))
+    }
+
+    /// Switches the type, keeping every field that has something typed in it.
+    fn change_kind(&mut self, kind: EntryKind) {
+        let choice_defaults: Vec<&str> = field_cells(self.entry.kind)
+            .filter_map(|cell| match cell.input {
+                Input::Choice(options) => Some(options[0]),
+                _ => None,
+            })
+            .collect();
+        self.entry.fields.retain(|field| {
+            !field.value.is_empty() && !choice_defaults.contains(&field.value.as_str())
+        });
         self.entry.kind = kind;
-        if !has_values {
-            self.entry.fields.clone_from(&fresh.fields);
+        if self.is_new {
+            self.entry.rotation_days =
+                Entry::new(String::new(), kind, String::new(), 0).rotation_days;
         }
+        self.revealed.clear();
+        self.fill_layout_fields();
+    }
+
+    fn missing_required(&self) -> bool {
+        self.entry.name.trim().is_empty()
+            || field_cells(self.entry.kind)
+                .filter(|cell| cell.is_required)
+                .any(|cell| {
+                    self.field_index(cell.label)
+                        .is_none_or(|index| self.entry.fields[index].value.trim().is_empty())
+                })
     }
 
     fn finished(&self) -> Entry {
         let mut entry = self.entry.clone();
-        entry.name = entry.name.trim().to_owned();
-        entry.tags = parse_tags(&self.tags_text);
-        entry
-            .fields
-            .retain(|field| !field.label.trim().is_empty() || !field.value.is_empty());
+        let trimmed_name = entry.name.trim().to_owned();
+        entry.name = trimmed_name;
+        let layout_labels: Vec<&str> = field_cells(entry.kind).map(|cell| cell.label).collect();
+        entry.fields.retain(|field| {
+            layout_labels.contains(&field.label.as_str())
+                || !field.label.trim().is_empty()
+                || !field.value.is_empty()
+        });
+        let mut tags = entry.tags.clone();
+        tags.extend(parse_tags(&self.tag_input));
+        tags.dedup();
+        entry.tags = tags;
         let now = chrono::Utc::now().timestamp();
         entry.updated_at = now;
         if self.is_new {
@@ -99,167 +403,882 @@ pub fn parse_tags(text: &str) -> Vec<String> {
 }
 
 pub fn show_editor(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
+    let palette = Palette::of(ui);
     let mut action = None;
-    egui::ScrollArea::vertical()
-        .id_salt("vault_editor_scroll")
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            if draft.is_new {
-                let _ = show_caps_label(ui, "Type");
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                    for kind in EntryKind::ALL {
-                        if show_chip(ui, kind.singular(), draft.entry.kind == kind).clicked() {
-                            draft.change_kind(kind);
-                        }
-                    }
+    let height = ui.available_height().max(420.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = CARD_GAP;
+        ui.allocate_ui_with_layout(
+            egui::vec2(TYPE_CARD_WIDTH, height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                card_frame(&palette).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    show_type_list(ui, draft);
                 });
-                ui.add_space(12.0);
-            }
-            let label = show_caps_label(ui, "Name");
-            ui.add(
-                egui::TextEdit::singleline(&mut draft.entry.name)
-                    .id_salt("vault_item_name")
-                    .hint_text("Postgres, production")
-                    .desired_width(f32::INFINITY),
-            )
-            .labelled_by(label);
-            ui.add_space(12.0);
-            show_field_rows(ui, draft);
-            ui.add_space(12.0);
-            let label = show_caps_label(ui, "Tags");
-            ui.add(
-                egui::TextEdit::singleline(&mut draft.tags_text)
-                    .id_salt("vault_item_tags")
-                    .hint_text("prod, staging, personal")
-                    .desired_width(f32::INFINITY),
-            )
-            .labelled_by(label);
-            ui.add_space(12.0);
-            let label = show_caps_label(ui, "Notes");
-            ui.add(
-                egui::TextEdit::multiline(&mut draft.entry.notes)
-                    .id_salt("vault_item_notes")
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY),
-            )
-            .labelled_by(label);
-            ui.add_space(16.0);
-            action = show_buttons(ui, draft);
-        });
+            },
+        );
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                card_frame(&palette).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    action = show_form(ui, draft);
+                });
+            },
+        );
+    });
     action
 }
 
-fn show_field_rows(ui: &mut egui::Ui, draft: &mut Draft) {
-    ui.horizontal(|ui| {
-        let _ = show_caps_label(ui, "Fields");
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let caption = if draft.is_revealed {
-                "Hide secrets"
-            } else {
-                "Show secrets"
-            };
-            if show_small_button(ui, caption, caption, true).clicked() {
-                draft.is_revealed = !draft.is_revealed;
+fn show_type_list(ui: &mut egui::Ui, draft: &mut Draft) {
+    let palette = Palette::of(ui);
+    ui.label(
+        egui::RichText::new("Type")
+            .font(text_font(14.0, Weight::Semibold))
+            .color(palette.text_strong),
+    );
+    ui.add_space(8.0);
+    ui.spacing_mut().item_spacing.y = 4.0;
+    for kind in EntryKind::ALL {
+        let is_selected = draft.entry.kind == kind;
+        if show_type_row(ui, kind, is_selected) && !is_selected {
+            draft.change_kind(kind);
+        }
+    }
+    ui.add_space(14.0);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(
+                "Fields change with the type. Anything else goes in a custom field.",
+            )
+            .font(text_font(12.5, Weight::Regular))
+            .color(palette.text_weak),
+        )
+        .wrap(),
+    );
+}
+
+fn show_type_row(ui: &mut egui::Ui, kind: EntryKind, is_selected: bool) -> bool {
+    let palette = Palette::of(ui);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 44.0), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, kind.singular())
+    });
+    let painter = ui.painter();
+    if is_selected {
+        painter.rect(
+            rect,
+            10,
+            palette.accent_soft,
+            egui::Stroke::new(1.0, palette.accent_border),
+            egui::StrokeKind::Inside,
+        );
+    } else if response.hovered() {
+        painter.rect_filled(rect, 10, palette.hover_tint);
+    }
+    let tile = egui::Rect::from_center_size(
+        rect.left_center() + egui::vec2(24.0, 0.0),
+        egui::vec2(28.0, 28.0),
+    );
+    let (tile_fill, icon_color) = if is_selected {
+        (palette.accent, palette.on_accent)
+    } else {
+        (palette.tile, palette.tile_text)
+    };
+    painter.rect_filled(tile, 8, tile_fill);
+    painter.text(
+        tile.center(),
+        egui::Align2::CENTER_CENTER,
+        kind_glyph(kind),
+        icon_font(15.0),
+        icon_color,
+    );
+    let weight = if is_selected {
+        Weight::Semibold
+    } else {
+        Weight::Medium
+    };
+    painter.text(
+        egui::pos2(tile.right() + 14.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        kind.singular(),
+        text_font(14.0, weight),
+        palette.text_strong,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+fn show_form(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
+    let mut action = None;
+    show_form_heading(ui, draft);
+    ui.add_space(14.0);
+    let body_height = (ui.available_height() - FOOTER_HEIGHT).max(120.0);
+    egui::ScrollArea::vertical()
+        .id_salt("vault_item_form")
+        .auto_shrink(false)
+        .max_height(body_height)
+        .min_scrolled_height(body_height)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            show_name_row(ui, draft);
+            for row in layout(draft.entry.kind) {
+                ui.add_space(ROW_GAP);
+                if let Some(copied) = show_cells(ui, draft, row) {
+                    action = Some(EditorAction::Copied(copied));
+                }
             }
+            ui.add_space(ROW_GAP);
+            show_notes_and_tags(ui, draft);
+            ui.add_space(ROW_GAP + 4.0);
+            show_custom_fields(ui, draft);
+            ui.add_space(8.0);
+        });
+    ui.add_space(10.0);
+    if let Some(footer_action) = show_footer(ui, draft) {
+        action = Some(footer_action);
+    }
+    action
+}
+
+fn show_form_heading(ui: &mut egui::Ui, draft: &Draft) {
+    let palette = Palette::of(ui);
+    let title = if draft.is_new {
+        format!("New {}", form_noun(draft.entry.kind))
+    } else {
+        format!("Edit {}", draft.entry.name.trim())
+    };
+    ui.horizontal(|ui| {
+        let (icon_tile, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+        ui.painter().rect_filled(icon_tile, 10, palette.accent_soft);
+        ui.painter().text(
+            icon_tile.center(),
+            egui::Align2::CENTER_CENTER,
+            kind_glyph(draft.entry.kind),
+            icon_font(20.0),
+            palette.accent_text,
+        );
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(
+                egui::RichText::new(title)
+                    .font(text_font(17.0, Weight::Bold))
+                    .color(palette.text_strong),
+            );
+            ui.label(
+                egui::RichText::new("Saved encrypted on this device when you press Save.")
+                    .font(text_font(12.5, Weight::Regular))
+                    .color(palette.text_weak),
+            );
         });
     });
-    ui.add_space(4.0);
-    let mut removed = None;
-    let is_multiline_kind = matches!(draft.entry.kind, EntryKind::EnvFile | EntryKind::SecureNote);
-    for (index, field) in draft.entry.fields.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut field.label)
-                    .id_salt(("vault_field_label", index))
-                    .hint_text("Label")
-                    .desired_width(LABEL_WIDTH),
-            );
-            let value_width = (ui.available_width() - 90.0).max(80.0);
-            let is_multiline = is_multiline_kind || field.label.eq_ignore_ascii_case("private key");
-            let is_masked = field.is_secret && !draft.is_revealed;
-            let value = if is_multiline && !is_masked {
-                egui::TextEdit::multiline(&mut field.value).desired_rows(4)
+}
+
+/// "database credentials" in "New database credentials".
+const fn form_noun(kind: EntryKind) -> &'static str {
+    match kind {
+        EntryKind::Login => "login",
+        EntryKind::ApiKey => "API key",
+        EntryKind::SshKey => "SSH key",
+        EntryKind::Database => "database credentials",
+        EntryKind::Cloud => "cloud account",
+        EntryKind::EnvFile => "env file",
+        EntryKind::Certificate => "certificate",
+        EntryKind::Wifi => "Wi-Fi network",
+        EntryKind::SecureNote => "secure note",
+    }
+}
+
+/// Lays out cells side by side, each `share` of the width, and draws each with `add_cell`.
+fn show_row<T>(
+    ui: &mut egui::Ui,
+    items: &[T],
+    share_of: impl Fn(&T) -> f32,
+    mut add_cell: impl FnMut(&mut egui::Ui, &T),
+) {
+    let spacing = ui.spacing().item_spacing;
+    let gap_count = u8::try_from(items.len().saturating_sub(1)).unwrap_or(u8::MAX);
+    let gaps = CELL_GAP * f32::from(gap_count);
+    let width = ui.available_width() - gaps;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = CELL_GAP;
+        for item in items {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = spacing;
+                ui.set_width((width * share_of(item)).floor());
+                add_cell(ui, item);
+            });
+        }
+    });
+}
+
+/// The caption over a field: its label, "required", and a note on the right. Returns the
+/// label's id, so the input can be named after it for screen readers.
+fn show_caption(
+    ui: &mut egui::Ui,
+    label: &str,
+    is_required: bool,
+    add_note: impl FnOnce(&mut egui::Ui),
+) -> egui::Id {
+    let palette = Palette::of(ui);
+    let (id, ()) = egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let id = ui
+                .label(
+                    egui::RichText::new(label)
+                        .font(text_font(13.0, Weight::Semibold))
+                        .color(palette.text_strong),
+                )
+                .id;
+            if is_required {
+                ui.label(
+                    egui::RichText::new("required")
+                        .font(text_font(11.5, Weight::Regular))
+                        .color(palette.text_weak),
+                );
+            }
+            id
+        },
+        add_note,
+    );
+    id
+}
+
+fn note(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(text_font(12.0, Weight::Regular))
+            .color(Palette::of(ui).text_weak),
+    );
+}
+
+fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
+    let cells = [0.62_f32, 0.38];
+    show_row(
+        ui,
+        &cells,
+        |share| *share,
+        |ui, share| {
+            if *share > 0.5 {
+                let label = show_caption(ui, "Name", true, |_| {});
+                show_text_input(
+                    ui,
+                    "vault_item_name",
+                    &mut draft.entry.name,
+                    "Postgres, production",
+                    false,
+                )
+                .labelled_by(label);
             } else {
-                egui::TextEdit::singleline(&mut field.value).password(is_masked)
+                show_caption(ui, "Environment", false, |_| {});
+                show_environment_switch(ui, &mut draft.entry.tags);
+            }
+        },
+    );
+}
+
+fn show_text_input(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    text: &mut String,
+    hint: &str,
+    is_mono: bool,
+) -> egui::Response {
+    let font = if is_mono {
+        egui::TextStyle::Monospace
+    } else {
+        egui::TextStyle::Body
+    };
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .id(ui.make_persistent_id(id_salt))
+            .font(font)
+            .hint_text(hint)
+            .margin(egui::Margin::symmetric(12, 10))
+            .desired_width(f32::INFINITY),
+    )
+}
+
+fn show_environment_switch(ui: &mut egui::Ui, tags: &mut Vec<String>) {
+    let palette = Palette::of(ui);
+    let current = tags
+        .iter()
+        .position(|tag| ENVIRONMENTS.contains(&tag.as_str()));
+    egui::Frame::new()
+        .fill(palette.tile)
+        .corner_radius(10)
+        .inner_margin(egui::Margin::same(3))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let width = (ui.available_width() - 4.0) / 3.0;
+            ui.horizontal(|ui| {
+                for (environment, caption) in ENVIRONMENTS.iter().zip(["Dev", "Staging", "Prod"]) {
+                    let is_selected =
+                        current.is_some_and(|index| tags[index].as_str() == *environment);
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(egui::Role::Button, true, is_selected, caption)
+                    });
+                    let fill = match (*environment, is_selected) {
+                        (_, false) if response.hovered() => palette.hover_tint,
+                        (_, false) => egui::Color32::TRANSPARENT,
+                        ("prod", true) => palette.error,
+                        ("staging", true) => palette.warning,
+                        _ => palette.accent,
+                    };
+                    let text_color = if is_selected {
+                        palette.on_accent
+                    } else {
+                        palette.text
+                    };
+                    ui.painter().rect_filled(rect, 8, fill);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        caption,
+                        text_font(13.0, Weight::Medium),
+                        text_color,
+                    );
+                    if response.clicked() {
+                        tags.retain(|tag| !ENVIRONMENTS.contains(&tag.as_str()));
+                        if !is_selected {
+                            tags.insert(0, (*environment).to_owned());
+                        }
+                    }
+                }
+            });
+        });
+}
+
+/// Returns what was copied, when the connection string's Copy is clicked.
+fn show_cells(ui: &mut egui::Ui, draft: &mut Draft, row: &[Cell]) -> Option<String> {
+    let mut copied = None;
+    show_row(
+        ui,
+        row,
+        |cell| cell.share,
+        |ui, cell| {
+            if let Some(what) = show_cell(ui, draft, cell) {
+                copied = Some(what);
+            }
+        },
+    );
+    copied
+}
+
+fn show_cell(ui: &mut egui::Ui, draft: &mut Draft, cell: &Cell) -> Option<String> {
+    match cell.input {
+        Input::Rotation => {
+            show_rotation(ui, &mut draft.entry.rotation_days);
+            None
+        }
+        Input::ConnectionString => show_connection_string(ui, &draft.entry),
+        _ => {
+            let index = draft.field_index(cell.label)?;
+            show_field_cell(ui, draft, index, cell);
+            None
+        }
+    }
+}
+
+fn show_field_cell(ui: &mut egui::Ui, draft: &mut Draft, index: usize, cell: &Cell) {
+    let is_secret = draft.entry.fields[index].is_secret;
+    let is_revealed = draft.revealed.contains(&index);
+    match cell.input {
+        Input::Secret { can_generate } => {
+            let label = show_caption(ui, cell.label, cell.is_required, |ui| {
+                note(ui, "Hidden by default");
+            });
+            let mut is_toggled = false;
+            let field = &mut draft.entry.fields[index];
+            let response = show_secret_input(
+                ui,
+                ("vault_item_field", index),
+                &mut field.value,
+                is_revealed,
+                can_generate,
+                "",
+                &mut is_toggled,
+            );
+            response.labelled_by(label);
+            if is_toggled {
+                toggle(&mut draft.revealed, index);
+            }
+            if can_generate && !field.value.is_empty() {
+                ui.add_space(2.0);
+                show_strength_bar(ui, &check_strength(&field.value));
+            }
+        }
+        Input::Multiline { is_mono } => {
+            let label = show_caption(ui, cell.label, cell.is_required, |ui| {
+                if !is_secret {
+                    return;
+                }
+                let (icon, caption) = if is_revealed {
+                    (icons::EYE_SLASH, format!("Hide {}", cell.label))
+                } else {
+                    (icons::EYE, format!("Show {}", cell.label))
+                };
+                if show_icon_button(ui, icon, &caption).clicked() {
+                    toggle(&mut draft.revealed, index);
+                }
+            });
+            let font = if is_mono {
+                egui::TextStyle::Monospace
+            } else {
+                egui::TextStyle::Body
             };
             ui.add(
-                value
-                    .id_salt(("vault_field_value", index))
-                    .font(egui::TextStyle::Monospace)
-                    .hint_text("Value")
-                    .desired_width(value_width),
-            );
-            show_bare_switch(
+                egui::TextEdit::multiline(&mut draft.entry.fields[index].value)
+                    .id_salt(("vault_item_field", index))
+                    .font(font)
+                    .password(is_secret && !is_revealed)
+                    .hint_text(cell.hint)
+                    .margin(egui::Margin::symmetric(12, 10))
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY),
+            )
+            .labelled_by(label);
+        }
+        Input::Choice(options) => {
+            let label = show_caption(ui, cell.label, cell.is_required, |_| {});
+            let field = &mut draft.entry.fields[index];
+            egui::ComboBox::from_id_salt(("vault_item_choice", index))
+                .selected_text(field.value.clone())
+                .width(ui.available_width())
+                .height(320.0)
+                .show_ui(ui, |ui| {
+                    for option in options {
+                        ui.selectable_value(&mut field.value, (*option).to_owned(), *option);
+                    }
+                })
+                .response
+                .labelled_by(label);
+        }
+        Input::Text | Input::Mono => {
+            let label = show_caption(ui, cell.label, cell.is_required, |_| {});
+            show_text_input(
                 ui,
-                &mut field.is_secret,
-                &format!("{} is secret", field.label),
+                ("vault_item_field", index),
+                &mut draft.entry.fields[index].value,
+                cell.hint,
+                matches!(cell.input, Input::Mono),
+            )
+            .labelled_by(label);
+        }
+        Input::Rotation | Input::ConnectionString => {}
+    }
+}
+
+fn toggle(set: &mut HashSet<usize>, index: usize) {
+    if !set.remove(&index) {
+        set.insert(index);
+    }
+}
+
+/// A masked input with Show and, for passwords, Generate inside the same box.
+fn show_secret_input(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    value: &mut String,
+    is_revealed: bool,
+    can_generate: bool,
+    hint: &str,
+    is_toggled: &mut bool,
+) -> egui::Response {
+    let palette = Palette::of(ui);
+    let id = ui.make_persistent_id(id_salt);
+    let has_focus = ui.memory(|memory| memory.has_focus(id));
+    let (stroke_width, stroke_color) = if has_focus {
+        (1.5, palette.accent)
+    } else {
+        (1.0, palette.border)
+    };
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(stroke_width, stroke_color))
+        .corner_radius(9)
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 6,
+            top: 3,
+            bottom: 3,
+        })
+        .show(ui, |ui| {
+            let (response, is_generated) = egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(value)
+                            .id(id)
+                            .frame(egui::Frame::NONE)
+                            .font(egui::TextStyle::Monospace)
+                            .password(!is_revealed)
+                            .hint_text(hint)
+                            .min_size(egui::vec2(0.0, 34.0))
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(f32::INFINITY),
+                    )
+                },
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let is_generated = can_generate
+                        && ui
+                            .add(icon_label_button(icons::ARROWS_CLOCKWISE, "Generate"))
+                            .on_hover_text("Make a random 24-character password")
+                            .clicked();
+                    let (icon, caption) = if is_revealed {
+                        (icons::EYE_SLASH, "Hide")
+                    } else {
+                        (icons::EYE, "Show")
+                    };
+                    if show_icon_button(ui, icon, caption).clicked() {
+                        *is_toggled = true;
+                    }
+                    is_generated
+                },
             );
-            if show_small_button(ui, "×", &format!("Remove {}", field.label), true).clicked() {
+            if is_generated {
+                let spec = PasswordSpec {
+                    length: GENERATED_LENGTH,
+                    is_excluding_look_alikes: true,
+                    ..PasswordSpec::default()
+                };
+                if let Ok(password) = generate_password(&spec, &mut rand::rng()) {
+                    *value = password;
+                }
+            }
+            response
+        })
+        .inner
+}
+
+fn show_rotation(ui: &mut egui::Ui, rotation_days: &mut Option<u32>) {
+    let label = show_caption(ui, "Rotation reminder", false, |_| {});
+    let current = ROTATIONS
+        .iter()
+        .find(|(days, _)| days == rotation_days)
+        .map_or("Every 90 days", |(_, caption)| *caption);
+    egui::ComboBox::from_id_salt("vault_item_rotation")
+        .selected_text(current)
+        .width(ui.available_width())
+        .show_ui(ui, |ui| {
+            for (days, caption) in ROTATIONS {
+                ui.selectable_value(rotation_days, *days, *caption);
+            }
+        })
+        .response
+        .labelled_by(label);
+}
+
+/// The connection string with the password masked; Copy copies the real one.
+fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
+    let palette = Palette::of(ui);
+    show_caption(ui, "Connection string", false, |ui| {
+        note(ui, "Built from the fields above");
+    });
+    let mut copied = None;
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(9)
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 6,
+            top: 5,
+            bottom: 5,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let Some(shown) = entry.connection_string(true) else {
+                ui.label(
+                    egui::RichText::new("Fill in the host to build it.")
+                        .font(text_font(13.0, Weight::Regular))
+                        .color(palette.text_faint),
+                );
+                return;
+            };
+            egui::Sides::new().shrink_left().truncate().show(
+                ui,
+                |ui| {
+                    ui.label(
+                        egui::RichText::new(shown)
+                            .font(mono_font(12.5, Weight::Regular))
+                            .color(palette.text),
+                    );
+                },
+                |ui| {
+                    if ui.add(icon_label_button(icons::COPY, "Copy")).clicked()
+                        && let Some(real) = entry.connection_string(false)
+                    {
+                        copy_secret(ui.ctx(), &real, true);
+                        copied = Some("the connection string".to_owned());
+                    }
+                },
+            );
+        });
+    copied
+}
+
+fn show_notes_and_tags(ui: &mut egui::Ui, draft: &mut Draft) {
+    let cells = [0.5_f32, 0.5];
+    let mut column = 0;
+    show_row(
+        ui,
+        &cells,
+        |share| *share,
+        |ui, _| {
+            if column == 0 {
+                let label = show_caption(ui, "Notes", false, |ui| note(ui, "Markdown supported"));
+                ui.add(
+                    egui::TextEdit::multiline(&mut draft.entry.notes)
+                        .id_salt("vault_item_notes")
+                        .hint_text("Anything worth remembering about it")
+                        .margin(egui::Margin::symmetric(12, 10))
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY),
+                )
+                .labelled_by(label);
+            } else {
+                let label = show_caption(ui, "Tags", false, |_| {});
+                show_tags_input(ui, draft, label);
+            }
+            column += 1;
+        },
+    );
+}
+
+/// The tags as removable chips, then a box to type more. The environment isn't listed here; it
+/// has its own switch.
+fn show_tags_input(ui: &mut egui::Ui, draft: &mut Draft, label: egui::Id) {
+    let palette = Palette::of(ui);
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(9)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                let mut removed = None;
+                for (index, tag) in draft.entry.tags.iter().enumerate() {
+                    if ENVIRONMENTS.contains(&tag.as_str()) {
+                        continue;
+                    }
+                    if show_tag_chip(ui, tag).clicked() {
+                        removed = Some(index);
+                    }
+                }
+                if let Some(index) = removed {
+                    draft.entry.tags.remove(index);
+                }
+                let input = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut draft.tag_input)
+                            .id_salt("vault_item_tag_input")
+                            .frame(egui::Frame::NONE)
+                            .hint_text("Add a tag")
+                            .desired_width(110.0),
+                    )
+                    .labelled_by(label);
+                let is_entered =
+                    input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                let has_separator = draft.tag_input.contains([',', ' ']);
+                if is_entered || has_separator {
+                    for tag in parse_tags(&draft.tag_input) {
+                        if !draft.entry.tags.contains(&tag) {
+                            draft.entry.tags.push(tag);
+                        }
+                    }
+                    draft.tag_input.clear();
+                    if is_entered {
+                        input.request_focus();
+                    }
+                }
+            });
+        });
+}
+
+fn show_tag_chip(ui: &mut egui::Ui, tag: &str) -> egui::Response {
+    let palette = Palette::of(ui);
+    let text = egui::RichText::new(format!("{tag}  ×"))
+        .font(text_font(12.5, Weight::Medium))
+        .color(palette.accent_text);
+    ui.add(
+        egui::Button::new(text)
+            .fill(palette.accent_soft)
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(20)
+            .min_size(egui::vec2(0.0, 26.0)),
+    )
+    .on_hover_text(format!("Remove the {tag} tag"))
+}
+
+/// Fields beyond the type's own: added with + Text, + Secret, + URL or + Date.
+fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
+    let palette = Palette::of(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.label(
+            egui::RichText::new("Custom fields")
+                .font(text_font(13.0, Weight::Semibold))
+                .color(palette.text_strong),
+        );
+        for (caption, label, is_secret) in [
+            ("+ Text", "", false),
+            ("+ Secret", "", true),
+            ("+ URL", "URL", false),
+            ("+ Date", "Date", false),
+        ] {
+            if ui.button(caption).clicked() {
+                draft.entry.fields.push(Field {
+                    label: label.to_owned(),
+                    value: String::new(),
+                    is_secret,
+                });
+            }
+        }
+    });
+    let layout_labels: Vec<&str> = field_cells(draft.entry.kind)
+        .map(|cell| cell.label)
+        .collect();
+    let custom: Vec<usize> = (0..draft.entry.fields.len())
+        .filter(|index| !layout_labels.contains(&draft.entry.fields[*index].label.as_str()))
+        .collect();
+    let mut removed = None;
+    for index in custom {
+        ui.add_space(8.0);
+        let is_revealed = draft.revealed.contains(&index);
+        let mut is_toggled = false;
+        ui.horizontal(|ui| {
+            let field = &mut draft.entry.fields[index];
+            let label_width = 180.0;
+            let label = ui.add(
+                egui::TextEdit::singleline(&mut field.label)
+                    .id_salt(("vault_item_custom_label", index))
+                    .hint_text("Label")
+                    .margin(egui::Margin::symmetric(12, 10))
+                    .desired_width(label_width),
+            );
+            let value_width = (ui.available_width() - 44.0).max(80.0);
+            ui.allocate_ui(egui::vec2(value_width, 40.0), |ui| {
+                ui.set_width(value_width);
+                if field.is_secret {
+                    show_secret_input(
+                        ui,
+                        ("vault_item_field", index),
+                        &mut field.value,
+                        is_revealed,
+                        false,
+                        "Secret value",
+                        &mut is_toggled,
+                    )
+                    .labelled_by(label.id);
+                } else {
+                    let hint = match field.label.as_str() {
+                        "URL" => "https://…",
+                        "Date" => "YYYY-MM-DD",
+                        _ => "Value",
+                    };
+                    show_text_input(
+                        ui,
+                        ("vault_item_field", index),
+                        &mut field.value,
+                        hint,
+                        true,
+                    )
+                    .labelled_by(label.id);
+                }
+            });
+            let caption = if field.label.is_empty() {
+                "Remove this field".to_owned()
+            } else {
+                format!("Remove {}", field.label)
+            };
+            if show_icon_button(ui, icons::TRASH, &caption).clicked() {
                 removed = Some(index);
             }
         });
-        ui.add_space(4.0);
+        if is_toggled {
+            toggle(&mut draft.revealed, index);
+        }
     }
     if let Some(index) = removed {
         draft.entry.fields.remove(index);
+        draft.revealed.clear();
     }
-    if show_small_button(ui, "+ Add field", "Add a field", true).clicked() {
-        draft.entry.fields.push(Field {
-            label: String::new(),
-            value: String::new(),
-            is_secret: false,
-        });
-    }
-    ui.weak("The switch marks a field secret: hidden until shown, and left out of search.");
 }
 
-fn show_buttons(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
+fn show_footer(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
+    let palette = Palette::of(ui);
+    let can_save = !draft.missing_required();
     let mut action = None;
-    ui.horizontal(|ui| {
-        let can_save = !draft.entry.name.trim().is_empty();
-        if ui
-            .add_enabled(can_save, primary_button(ui, "Save"))
-            .on_disabled_hover_text("Give the item a name first")
-            .clicked()
-        {
-            action = Some(EditorAction::Save(draft.finished()));
-        }
-        if ui.button("Cancel").clicked() {
-            action = Some(EditorAction::Cancel);
-        }
-        if draft.is_new {
-            return;
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    if ui.input_mut(|input| input.consume_shortcut(&SAVE_SHORTCUT)) && can_save {
+        action = Some(EditorAction::Save(draft.finished()));
+    }
+    let shortcut = ui.ctx().format_shortcut(&SAVE_SHORTCUT);
+    egui::Sides::new().show(
+        ui,
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(
+                icons::icon_text(icons::LOCK_SIMPLE)
+                    .size(13.0)
+                    .color(palette.text_weak),
+            );
+            ui.label(
+                egui::RichText::new(FOOTER)
+                    .font(mono_font(11.0, Weight::Medium))
+                    .color(palette.text_weak),
+            );
+        },
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let save = primary_button(ui, "Save to vault")
+                .shortcut_text(egui::RichText::new(shortcut).color(palette.on_accent))
+                .min_size(egui::vec2(0.0, 40.0));
+            if ui
+                .add_enabled(can_save, save)
+                .on_disabled_hover_text("Fill in the name and the required fields first")
+                .clicked()
+            {
+                action = Some(EditorAction::Save(draft.finished()));
+            }
+            if ui
+                .add(egui::Button::new("Cancel").min_size(egui::vec2(0.0, 40.0)))
+                .clicked()
+            {
+                action = Some(EditorAction::Cancel);
+            }
+            if draft.is_new {
+                return;
+            }
             let caption = if draft.is_confirming_delete {
                 "Delete for good?"
             } else {
                 "Delete"
             };
-            let palette = Palette::of(ui);
-            let button = egui::Button::new(egui::RichText::new(caption).color(palette.error));
-            if ui.add(button).clicked() {
+            let delete = egui::Button::new(egui::RichText::new(caption).color(palette.error))
+                .min_size(egui::vec2(0.0, 40.0));
+            if ui.add(delete).clicked() {
                 if draft.is_confirming_delete {
                     action = Some(EditorAction::Delete(draft.entry.id.clone()));
                 } else {
                     draft.is_confirming_delete = true;
                 }
             }
-        });
-    });
-    action
-}
-
-/// A caps label over an input. Returns its id, so the input can be named after it.
-fn show_caps_label(ui: &mut egui::Ui, text: &str) -> egui::Id {
-    let label = ui.label(
-        egui::RichText::new(text.to_uppercase())
-            .font(mono_font(11.0, Weight::Medium))
-            .color(Palette::of(ui).text_weak),
+        },
     );
-    ui.add_space(2.0);
-    label.id
+    action
 }
 
 #[cfg(test)]
@@ -272,5 +1291,37 @@ mod tests {
             parse_tags(" Prod, staging  shared,"),
             ["prod", "staging", "shared"]
         );
+    }
+
+    #[test]
+    fn every_kind_lays_out_its_template_fields() {
+        for kind in EntryKind::ALL {
+            let labels: Vec<&str> = field_cells(kind).map(|cell| cell.label).collect();
+            for (label, _) in kind.template() {
+                assert!(labels.contains(label), "{label} has no cell for {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn switching_type_keeps_typed_values() {
+        let mut draft = Draft::new_entry(EntryKind::Login);
+        let username = draft.field_index("Username").unwrap();
+        "ada".clone_into(&mut draft.entry.fields[username].value);
+        draft.change_kind(EntryKind::Database);
+        assert_eq!(draft.entry.field("Username"), Some("ada"));
+        assert_eq!(draft.entry.field("Engine"), Some("Postgres"));
+        assert!(draft.field_index("Website").is_none());
+    }
+
+    #[test]
+    fn required_fields_must_be_filled_before_saving() {
+        let mut draft = Draft::new_entry(EntryKind::Wifi);
+        assert!(draft.missing_required());
+        "Home".clone_into(&mut draft.entry.name);
+        assert!(draft.missing_required());
+        let network = draft.field_index("Network name").unwrap();
+        "home-5g".clone_into(&mut draft.entry.fields[network].value);
+        assert!(!draft.missing_required());
     }
 }

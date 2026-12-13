@@ -112,7 +112,7 @@ fn add_login(harness: &mut Harness<'_, VaultTool>, name: &str, username: &str, p
     username.clone_into(&mut draft.entry.fields[1].value);
     password.clone_into(&mut draft.entry.fields[2].value);
     harness.run();
-    harness.get_by_role_and_label(Role::Button, "Save").click();
+    harness.get_by_label_contains("Save to vault").click();
     harness.run();
 }
 

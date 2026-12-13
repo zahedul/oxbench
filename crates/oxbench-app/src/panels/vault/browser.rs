@@ -17,6 +17,7 @@ use crate::components::pill::{PillTone, show_tone_pill};
 use crate::components::search_field::show_search_field;
 use crate::components::section_title::show_section_title;
 use crate::components::status::{StatusTone, show_status};
+use crate::panels::markdown::PreviewState;
 use crate::style::fonts::{Weight, mono_font, text_font};
 use crate::style::icons;
 use crate::style::palette::Palette;
@@ -38,6 +39,8 @@ pub struct Browser {
     pub(super) draft: Option<Draft>,
     /// Secret fields shown in plain text, by entry id and field index.
     pub(super) revealed: HashSet<(String, usize)>,
+    /// The selected item's notes, rendered as Markdown.
+    notes_view: PreviewState,
 }
 
 /// What the browser did this frame, for the tool to save and report.
@@ -54,6 +57,14 @@ pub fn show_browser(
     notice: Option<&(StatusTone, String)>,
 ) -> BrowserOutcome {
     let mut outcome = BrowserOutcome::default();
+    if session.browser.draft.is_some() {
+        if let Some((tone, message)) = notice {
+            show_status(ui, *tone, message);
+            ui.add_space(10.0);
+        }
+        show_editor_page(ui, session, &mut outcome);
+        return outcome;
+    }
     show_toolbar(ui, session, &mut outcome);
     if let Some((tone, message)) = notice {
         ui.add_space(8.0);
@@ -65,7 +76,7 @@ pub fn show_browser(
         ui.spacing_mut().item_spacing.x = PANE_GAP;
         show_types_pane(ui, session, egui::vec2(TYPES_WIDTH, height));
         show_items_pane(ui, session, egui::vec2(ITEMS_WIDTH, height));
-        show_detail_pane(
+        show_detail_card(
             ui,
             session,
             egui::vec2(ui.available_width(), height),
@@ -97,7 +108,8 @@ fn show_toolbar(ui: &mut egui::Ui, session: &mut Session, outcome: &mut BrowserO
                 .on_hover_text("Add a login, key or secret")
                 .clicked()
             {
-                browser.draft = Some(Draft::new_entry(EntryKind::Login));
+                let kind = browser.kind.unwrap_or(EntryKind::Login);
+                browser.draft = Some(Draft::new_entry(kind));
             }
             let lock_shortcut = ui.ctx().format_shortcut(&super::LOCK_SHORTCUT);
             if ui
@@ -298,7 +310,10 @@ fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool) -> bool {
         &palette,
     );
     let text_left = tile.right() + 12.0;
-    let tag_width = entry.tags.first().map_or(0.0, |_| 70.0);
+    let pill = entry
+        .environment()
+        .or_else(|| entry.tags.first().map(String::as_str));
+    let tag_width = pill.map_or(0.0, |_| 70.0);
     let text_width = (rect.right() - 10.0 - tag_width - text_left).max(40.0);
     let name = one_line(
         painter,
@@ -324,7 +339,7 @@ fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool) -> bool {
         summary,
         palette.text_weak,
     );
-    if let Some(tag) = entry.tags.first() {
+    if let Some(tag) = pill {
         let mut tag_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(egui::Rect::from_min_max(
@@ -354,46 +369,11 @@ fn one_line(
     painter.layout_job(job)
 }
 
-fn show_detail_pane(
-    ui: &mut egui::Ui,
-    session: &mut Session,
-    size: egui::Vec2,
-    outcome: &mut BrowserOutcome,
-) {
-    if session.browser.draft.is_some() {
-        show_editor_card(ui, session, size, outcome);
-    } else {
-        show_detail_card(ui, session, size, outcome);
-    }
-}
-
-fn show_editor_card(
-    ui: &mut egui::Ui,
-    session: &mut Session,
-    size: egui::Vec2,
-    outcome: &mut BrowserOutcome,
-) {
+fn show_editor_page(ui: &mut egui::Ui, session: &mut Session, outcome: &mut BrowserOutcome) {
     let Some(draft) = session.browser.draft.as_mut() else {
         return;
     };
-    let mut action = None;
-    let title = if draft.is_new() {
-        "New item"
-    } else {
-        "Edit item"
-    };
-    show_panel_card(
-        ui,
-        "vault_editor",
-        size,
-        BodyPadding::Padded,
-        draft,
-        |ui, _| {
-            show_section_title(ui, title);
-        },
-        |ui, draft| action = show_editor(ui, draft),
-    );
-    match action {
+    match show_editor(ui, draft) {
         Some(EditorAction::Save(entry)) => {
             let id = entry.id.clone();
             let name = entry.name.clone();
@@ -418,6 +398,11 @@ fn show_editor_card(
             session.browser.selected = None;
             outcome.is_changed = true;
             outcome.message = Some(format!("Deleted \"{name}\"."));
+        }
+        Some(EditorAction::Copied(what)) => {
+            outcome.message = Some(format!(
+                "Copied {what}. It is cleared from the clipboard after 30 seconds."
+            ));
         }
         Some(EditorAction::Cancel) => session.browser.draft = None,
         None => {}
@@ -452,17 +437,25 @@ fn show_detail_card(
     };
     let mut action = None;
     let contents = &session.contents;
-    let revealed = &mut session.browser.revealed;
+    let browser = &mut session.browser;
     show_panel_card(
         ui,
         "vault_detail",
         size,
         BodyPadding::Padded,
-        revealed,
+        browser,
         |ui, _| {
             show_section_title(ui, &entry.name);
         },
-        |ui, revealed| action = show_detail(ui, entry, contents, revealed),
+        |ui, browser| {
+            action = show_detail(
+                ui,
+                entry,
+                contents,
+                &mut browser.revealed,
+                &mut browser.notes_view,
+            );
+        },
     );
     let entry_id = entry.id.clone();
     match action {
@@ -490,15 +483,18 @@ fn show_caps_label(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+/// The icon that stands for a kind of entry, in tiles and the type list.
 pub const fn kind_glyph(kind: EntryKind) -> &'static str {
     match kind {
-        EntryKind::Login => "@",
-        EntryKind::ApiKey => "API",
-        EntryKind::SshKey => "SSH",
-        EntryKind::Database => "DB",
-        EntryKind::Cloud => "CLD",
-        EntryKind::EnvFile => "ENV",
-        EntryKind::SecureNote => "TXT",
+        EntryKind::Login => icons::USER,
+        EntryKind::ApiKey => icons::KEY,
+        EntryKind::SshKey => icons::TERMINAL_WINDOW,
+        EntryKind::Database => icons::DATABASE,
+        EntryKind::Cloud => icons::CLOUD,
+        EntryKind::EnvFile => icons::FILE_TEXT,
+        EntryKind::Certificate => icons::CERTIFICATE,
+        EntryKind::Wifi => icons::WIFI_HIGH,
+        EntryKind::SecureNote => icons::NOTE,
     }
 }
 

@@ -574,7 +574,59 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     }
     harness.run();
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
+    render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
+    harness.run();
+}
+
+/// The new-item page, filled in like the design's database credentials.
+fn render_new_database_item(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Database")
+        .click();
+    harness.run();
+    for (role, label, text) in [
+        (Role::TextInput, "Name", "Postgres, production"),
+        (Role::TextInput, "Host", "db-prod.example.internal"),
+        (Role::TextInput, "Port", "5432"),
+        (Role::TextInput, "Database", "innocube"),
+        (Role::TextInput, "Username", "app_rw"),
+        (Role::PasswordInput, "Password", "Tq7!vR2#mZp9$Lw4xK8eB3nY"),
+        (
+            Role::MultilineTextInput,
+            "Notes",
+            "Read-write role for the API. Rotate with the DBA after each release freeze.",
+        ),
+        (Role::TextInput, "Tags", "aws rds backend "),
+    ] {
+        harness.get_by_role_and_label(role, label).focus();
+        harness.run();
+        harness.get_by_role_and_label(role, label).type_text(text);
+        harness.run();
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-new-item-{theme_name}"));
+    harness.get_by_label("+ Secret").scroll_to_me();
+    harness.run();
+    harness.get_by_label("+ Secret").click();
+    harness.run();
+    harness.get_by_label("+ Secret").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-item-lower-{theme_name}"),
+    );
+    harness.get_by_label("Cancel").click();
     harness.run();
 }
 

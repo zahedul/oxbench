@@ -219,7 +219,7 @@ fn show_label_row(ui: &mut egui::Ui, text: &str, add_note: impl FnOnce(&mut egui
     label
 }
 
-fn show_strength_bar(ui: &mut egui::Ui, strength: &Strength) {
+pub(super) fn show_strength_bar(ui: &mut egui::Ui, strength: &Strength) {
     let palette = Palette::of(ui);
     let filled = strength.score.clamp(1, STRENGTH_SEGMENTS);
     let is_weak = strength.score <= 1;

@@ -126,8 +126,8 @@ bcrypt hash. Bcrypt is slow on purpose, so a high cost can take a few seconds.
 OpenSSH or PEM, with an optional comment. Shows the private key, the public key and the SHA256
 fingerprint. Copy each, or download it as a file that only you can read.
 
-**Vault.** Logins, API keys, SSH keys, databases, cloud accounts, `.env` files and secure notes,
-locked with a password only you know. See [below](#the-vault).
+**Vault.** Logins, API keys, SSH keys, databases, cloud accounts, `.env` files, certificates,
+Wi-Fi networks and secure notes, locked with a password only you know. See [below](#the-vault).
 
 **Saved Clips.** Keeps things someone sent you, such as a password, a token or a link, so you
 can find them later. See [below](#saved-clips-and-your-keychain).
@@ -162,10 +162,21 @@ starting with "Lorem ipsum…".
 
 Nothing is saved until you type those 4 characters, so **Back** lets you change the password.
 
-**Items.** Click **+ New item**, pick a type and fill in its fields. Each field can be marked
-secret: secret values stay hidden until you click the eye, and search never looks inside them.
-Add tags (such as `prod` or `staging`) to filter the list. Databases also show a ready-made
-connection string; copying it copies the real password.
+**Items.** Click **+ New item**. Pick a type on the left; the form on the right changes to that
+type's fields, and anything you have already typed is kept. Fields marked *required* must be
+filled before **Save to vault** (or ⌘S / Ctrl+S) works.
+
+- Secret values, such as passwords and keys, stay hidden until you click the eye, and search
+  never looks inside them. **Generate** makes a random 24-character password, and a bar shows how
+  strong the password is.
+- **Environment** marks an item Dev, Staging or Prod. Click the chosen one again to clear it.
+- **Rotation reminder** sets how often a password or key should be changed. The item's page
+  counts down to it; choose *Never* to turn it off.
+- Databases show a connection string built from the fields, with the password masked. Copying it
+  copies the real password.
+- **Notes** take Markdown, and the item's page shows them formatted. Links open in your browser.
+- **Tags** filter the list. Type a tag and press Enter, a comma or a space.
+- **Custom fields** (+ Text, + Secret, + URL, + Date) hold anything the type has no field for.
 
 **Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
 unless you have copied something else by then.

@@ -11,7 +11,7 @@ mod json_viewer;
 mod jwt;
 mod key_pair;
 mod lorem;
-mod markdown;
+pub mod markdown;
 mod password;
 mod qr;
 mod random_string;
