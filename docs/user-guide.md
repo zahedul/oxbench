@@ -19,6 +19,11 @@ update check.
 **Sidebar.** Every tool, grouped into Data & network, Security and Generators. Click a group
 title to fold it. Drag the sidebar's right edge to make it wider.
 
+**Small windows.** In a narrow window the sidebar shows only icons; hover one to see its name.
+The Vault folds to fit too: its type list becomes a dropdown, a very narrow window shows the
+item list or one item's details at a time (**‹ All items** goes back), and side-by-side fields
+stack.
+
 **Home.** Shows your favorites and the tools you opened most recently. Click **Home** at the
 top of the sidebar to come back to it.
 

@@ -15,6 +15,33 @@ const TEXT_SIZE: f32 = 13.0;
 const KEY_SIZE: f32 = 11.0;
 const KEY_PADDING: egui::Vec2 = egui::vec2(5.0, 1.0);
 
+/// The icon-only sidebar's search: a square button with the magnifier, under the same
+/// accessible name as the full field.
+pub fn show_search_icon_button(ui: &mut egui::Ui, shortcut: &str) -> egui::Response {
+    let palette = Palette::of(ui);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), HEIGHT), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Search tools"));
+    if ui.is_rect_visible(rect) {
+        let (fill, border) = field_colors(&palette, response.hovered());
+        ui.painter().rect(
+            rect,
+            RADIUS,
+            fill,
+            Stroke::new(1.0, border),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            icons::MAGNIFYING_GLASS,
+            icon_font(ICON_SIZE),
+            palette.text_weak,
+        );
+    }
+    response.on_hover_text(format!("Search tools  {shortcut}"))
+}
+
 /// A full-width search field look-alike: icon, placeholder and the shortcut as a key cap.
 /// Its accessible name is "Search tools".
 pub fn show_search_button(ui: &mut egui::Ui, placeholder: &str, shortcut: &str) -> egui::Response {

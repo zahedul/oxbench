@@ -22,6 +22,7 @@ use crate::components::input_row::show_secret_field;
 use crate::components::status::StatusTone;
 use crate::style::fonts::{Weight, icon_font, text_font};
 use crate::style::icons;
+use crate::style::layout::SIDE_LIST_FROM;
 use crate::style::palette::Palette;
 
 const NAV_CARD_WIDTH: f32 = 270.0;
@@ -148,56 +149,97 @@ pub fn show_settings(
     let palette = Palette::of(ui);
     let mut action = None;
     let height = ui.available_height().max(420.0);
+    let is_busy = is_working || page.pending.is_some();
+    let has_side_list = ui.available_width() >= SIDE_LIST_FROM;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = CARD_GAP;
-        ui.allocate_ui_with_layout(
-            egui::vec2(NAV_CARD_WIDTH, height),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                card_frame(&palette).show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    let is_busy = is_working || page.pending.is_some();
-                    if show_navigation(ui, &mut page.section, is_busy) {
-                        action = Some(SettingsAction::Back);
-                    }
-                });
-            },
-        );
+        if has_side_list {
+            ui.allocate_ui_with_layout(
+                egui::vec2(NAV_CARD_WIDTH, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    card_frame(&palette).show(ui, |ui| {
+                        ui.set_min_size(ui.available_size());
+                        if show_navigation(ui, &mut page.section, is_busy) {
+                            action = Some(SettingsAction::Back);
+                        }
+                    });
+                },
+            );
+        }
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), height),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
                 card_frame(&palette).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
-                    let section_action = if let Some(pending) = &mut page.pending {
-                        show_new_recovery_key(ui, pending, notice)
-                    } else {
-                        match page.section {
-                            Section::MasterPassword => show_password_change(
-                                ui,
-                                &mut page.form,
-                                item_count,
-                                is_working,
-                                notice,
-                            ),
-                            Section::AutoLock => show_auto_lock(ui, settings, notice),
-                            Section::RecoveryKey => show_recovery_key_request(
-                                ui,
-                                &mut page.key_request,
-                                is_working,
-                                notice,
-                            ),
-                            Section::Backup => show_backup(ui, item_count, notice),
+                    if !has_side_list {
+                        if show_section_tabs(ui, &mut page.section, is_busy) {
+                            action = Some(SettingsAction::Back);
                         }
-                    };
-                    if section_action.is_some() {
-                        action = section_action;
+                        ui.add_space(18.0);
                     }
+                    // A section can be taller than a short window; it scrolls rather than
+                    // pushing its buttons out of reach.
+                    egui::ScrollArea::vertical()
+                        .id_salt("vault_settings_section")
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            let section_action = if let Some(pending) = &mut page.pending {
+                                show_new_recovery_key(ui, pending, notice)
+                            } else {
+                                match page.section {
+                                    Section::MasterPassword => show_password_change(
+                                        ui,
+                                        &mut page.form,
+                                        item_count,
+                                        is_working,
+                                        notice,
+                                    ),
+                                    Section::AutoLock => show_auto_lock(ui, settings, notice),
+                                    Section::RecoveryKey => show_recovery_key_request(
+                                        ui,
+                                        &mut page.key_request,
+                                        is_working,
+                                        notice,
+                                    ),
+                                    Section::Backup => show_backup(ui, item_count, notice),
+                                }
+                            };
+                            if section_action.is_some() {
+                                action = section_action;
+                            }
+                        });
                 });
             },
         );
     });
     action
+}
+
+/// The sections as a row of tabs above the page, for a window too narrow for the side list.
+/// Returns true when "Back to vault" is clicked.
+fn show_section_tabs(ui: &mut egui::Ui, section: &mut Section, is_working: bool) -> bool {
+    let palette = Palette::of(ui);
+    let mut is_back = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        let back = egui::Button::new(
+            egui::RichText::new("‹  Back to vault")
+                .font(text_font(13.0, Weight::Medium))
+                .color(palette.accent_text),
+        )
+        .frame(false);
+        is_back = ui.add_enabled(!is_working, back).clicked();
+        ui.add_space(6.0);
+        for candidate in Section::ALL {
+            let tab = egui::Button::selectable(*section == candidate, candidate.label());
+            if ui.add_enabled(!is_working, tab).clicked() {
+                *section = candidate;
+            }
+        }
+    });
+    is_back
 }
 
 /// The section list. Returns true when "Back to vault" is clicked.

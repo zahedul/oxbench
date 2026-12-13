@@ -10,7 +10,7 @@ use super::Session;
 use super::detail::{DetailAction, show_detail};
 use super::editor::{Draft, EditorAction, show_editor};
 use super::settings::Section;
-use crate::backend::vault::entries::{Entry, EntryKind};
+use crate::backend::vault::entries::{Entry, EntryKind, VaultContents};
 use crate::components::chip::show_chip;
 use crate::components::glyph_tile::{TileSize, TileTone, paint_glyph_tile};
 use crate::components::icon_button::{icon_label_button, primary_button, show_framed_icon_button};
@@ -22,6 +22,7 @@ use crate::components::status::{StatusTone, show_status};
 use crate::panels::markdown::PreviewState;
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
+use crate::style::layout::{VAULT_SINGLE_PANE_BELOW, VAULT_TYPES_PANE_FROM};
 use crate::style::palette::Palette;
 
 const TYPES_WIDTH: f32 = 200.0;
@@ -47,6 +48,8 @@ pub struct Browser {
     /// Items added since the vault was opened, marked "New" in the list.
     added: HashSet<String>,
     saved_toast: Option<SavedToast>,
+    /// In a narrow window, whether the selected item's details replace the list.
+    is_detail_open: bool,
 }
 
 /// "Saved to vault · GitHub", with Undo, for a few seconds after a save.
@@ -89,19 +92,109 @@ pub fn show_browser(
     }
     ui.add_space(14.0);
     let height = ui.available_height().max(200.0);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = PANE_GAP;
-        show_types_pane(ui, session, egui::vec2(TYPES_WIDTH, height));
-        show_items_pane(ui, session, egui::vec2(ITEMS_WIDTH, height));
-        show_detail_card(
-            ui,
-            session,
-            egui::vec2(ui.available_width(), height),
-            &mut outcome,
-        );
-    });
+    let width = ui.available_width();
+    if width < VAULT_SINGLE_PANE_BELOW {
+        show_single_pane(ui, session, egui::vec2(width, height), &mut outcome);
+    } else {
+        let has_types_pane = width >= VAULT_TYPES_PANE_FROM;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = PANE_GAP;
+            if has_types_pane {
+                show_types_pane(ui, session, egui::vec2(TYPES_WIDTH, height));
+            }
+            let filter = if has_types_pane {
+                Filter::InTypesPane
+            } else {
+                Filter::Dropdown
+            };
+            show_items_pane(ui, session, egui::vec2(ITEMS_WIDTH, height), filter);
+            show_detail_card(
+                ui,
+                session,
+                egui::vec2(ui.available_width(), height),
+                &mut outcome,
+            );
+        });
+    }
     show_saved_toast(ui, session, page_rect, &mut outcome);
     outcome
+}
+
+/// Where the type and tag filter is shown: in its own pane, or as a dropdown over the list
+/// when there is no room for the pane.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Filter {
+    InTypesPane,
+    Dropdown,
+}
+
+/// The list, or the selected item's details with a way back, for a narrow window.
+fn show_single_pane(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    size: egui::Vec2,
+    outcome: &mut BrowserOutcome,
+) {
+    if !(session.browser.is_detail_open && session.browser.selected.is_some()) {
+        show_items_pane(ui, session, size, Filter::Dropdown);
+        return;
+    }
+    let back = egui::Button::new(
+        egui::RichText::new("‹  All items")
+            .font(text_font(13.0, Weight::Medium))
+            .color(Palette::of(ui).accent_text),
+    )
+    .frame(false);
+    if ui.add(back).clicked() {
+        session.browser.is_detail_open = false;
+    }
+    ui.add_space(6.0);
+    let height = ui.available_height().max(200.0);
+    show_detail_card(ui, session, egui::vec2(size.x, height), outcome);
+}
+
+/// The type and tag filter as one dropdown, for when the types pane is hidden.
+fn show_filter_dropdown(ui: &mut egui::Ui, contents: &VaultContents, browser: &mut Browser) {
+    let selected_text = match (&browser.tag, browser.kind) {
+        (Some(tag), _) => format!("#{tag}"),
+        (None, Some(kind)) => kind.plural().to_owned(),
+        (None, None) => "All items".to_owned(),
+    };
+    egui::ComboBox::from_id_salt("vault_filter")
+        .selected_text(selected_text)
+        .height(420.0)
+        .show_ui(ui, |ui| {
+            let is_everything = browser.kind.is_none() && browser.tag.is_none();
+            let all = format!("All items  {}", contents.entries.len());
+            if ui.selectable_label(is_everything, all).clicked() {
+                browser.kind = None;
+                browser.tag = None;
+            }
+            for kind in EntryKind::ALL {
+                let is_selected = browser.tag.is_none() && browser.kind == Some(kind);
+                let caption = format!("{}  {}", kind.plural(), contents.count_of(kind));
+                if ui.selectable_label(is_selected, caption).clicked() {
+                    browser.kind = Some(kind);
+                    browser.tag = None;
+                }
+            }
+            let tags = contents.tags();
+            if !tags.is_empty() {
+                ui.separator();
+            }
+            for tag in tags {
+                let is_selected = browser.tag.as_deref() == Some(tag.as_str());
+                if ui
+                    .selectable_label(is_selected, format!("#{tag}"))
+                    .clicked()
+                {
+                    browser.kind = None;
+                    browser.tag = Some(tag);
+                }
+            }
+        })
+        .response
+        .on_hover_text("Filter by type or tag");
 }
 
 fn show_saved_toast(
@@ -415,7 +508,7 @@ fn show_type_row(ui: &mut egui::Ui, label: &str, count: usize, is_selected: bool
         .clicked()
 }
 
-fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
+fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2, filter: Filter) {
     let contents = &session.contents;
     let browser = &mut session.browser;
     let listed: Vec<&Entry> = contents.list(browser.kind, browser.tag.as_deref(), &browser.query);
@@ -432,14 +525,18 @@ fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
         size,
         BodyPadding::EdgeToEdge,
         browser,
-        |ui, _| {
+        |ui, browser| {
             show_section_title(ui, "Items");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new("Sorted by last used")
-                        .font(text_font(12.0, Weight::Regular))
-                        .color(Palette::of(ui).text_weak),
-                );
+                if filter == Filter::Dropdown {
+                    show_filter_dropdown(ui, contents, browser);
+                } else {
+                    ui.label(
+                        egui::RichText::new("Sorted by last used")
+                            .font(text_font(12.0, Weight::Regular))
+                            .color(Palette::of(ui).text_weak),
+                    );
+                }
             });
         },
         |ui, browser| {
@@ -471,6 +568,7 @@ fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
                                 if show_item_row(ui, entry, is_selected, is_new) {
                                     browser.selected = Some(entry.id.clone());
                                     browser.draft = None;
+                                    browser.is_detail_open = true;
                                 }
                             }
                         });

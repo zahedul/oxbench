@@ -3,6 +3,8 @@
 
 use eframe::egui;
 
+use crate::style::layout::STACK_COLUMNS_BELOW;
+
 use crate::backend::password::{Strength, check_strength};
 use crate::backend::save_file::{Readers, SaveOutcome, save_with_dialog};
 use crate::backend::vault::recovery::RecoveryKey;
@@ -701,7 +703,7 @@ fn show_icon_tile(ui: &mut egui::Ui, icon: &str, side: f32) {
     );
 }
 
-/// Two columns side by side, each given `state` in turn.
+/// Two columns side by side, each given `state` in turn; stacked when the page is narrow.
 pub(super) fn show_two_columns<T: ?Sized>(
     ui: &mut egui::Ui,
     left_share: f32,
@@ -710,6 +712,12 @@ pub(super) fn show_two_columns<T: ?Sized>(
     add_right: impl FnOnce(&mut egui::Ui, &mut T),
 ) {
     let width = ui.available_width();
+    if width < STACK_COLUMNS_BELOW {
+        add_left(ui, state);
+        ui.add_space(COLUMN_GAP);
+        add_right(ui, state);
+        return;
+    }
     let left_width = ((width - COLUMN_GAP) * left_share).floor();
     let right_width = width - COLUMN_GAP - left_width;
     let spacing = ui.spacing().item_spacing;

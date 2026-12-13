@@ -4,6 +4,7 @@ pub mod backdrop;
 pub mod fonts;
 pub mod glass;
 pub mod icons;
+pub mod layout;
 pub mod motifs;
 pub mod page_art;
 pub mod paint;

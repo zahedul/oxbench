@@ -16,6 +16,7 @@ use crate::components::card::card_frame;
 use crate::components::icon_button::{icon_label_button, primary_button, show_icon_button};
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
+use crate::style::layout::{SIDE_LIST_FROM, STACK_FIELDS_BELOW};
 use crate::style::palette::Palette;
 
 const TYPE_CARD_WIDTH: f32 = 270.0;
@@ -406,6 +407,19 @@ pub fn show_editor(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction>
     let palette = Palette::of(ui);
     let mut action = None;
     let height = ui.available_height().max(420.0);
+    if ui.available_width() < SIDE_LIST_FROM {
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                card_frame(&palette).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    action = show_form(ui, draft, TypeChoice::Dropdown);
+                });
+            },
+        );
+        return action;
+    }
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = CARD_GAP;
         ui.allocate_ui_with_layout(
@@ -424,7 +438,7 @@ pub fn show_editor(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction>
             |ui| {
                 card_frame(&palette).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
-                    action = show_form(ui, draft);
+                    action = show_form(ui, draft, TypeChoice::Beside);
                 });
             },
         );
@@ -458,6 +472,25 @@ fn show_type_list(ui: &mut egui::Ui, draft: &mut Draft) {
         )
         .wrap(),
     );
+}
+
+fn show_type_dropdown(ui: &mut egui::Ui, draft: &mut Draft) {
+    let label = show_caption(ui, "Type", false, |_| {});
+    let mut chosen = draft.entry.kind;
+    egui::ComboBox::from_id_salt("vault_item_type")
+        .selected_text(chosen.singular())
+        .width(ui.available_width())
+        .height(420.0)
+        .show_ui(ui, |ui| {
+            for kind in EntryKind::ALL {
+                ui.selectable_value(&mut chosen, kind, kind.singular());
+            }
+        })
+        .response
+        .labelled_by(label);
+    if chosen != draft.entry.kind {
+        draft.change_kind(chosen);
+    }
 }
 
 fn show_type_row(ui: &mut egui::Ui, kind: EntryKind, is_selected: bool) -> bool {
@@ -513,10 +546,26 @@ fn show_type_row(ui: &mut egui::Ui, kind: EntryKind, is_selected: bool) -> bool 
         .clicked()
 }
 
-fn show_form(ui: &mut egui::Ui, draft: &mut Draft) -> Option<EditorAction> {
+/// Where the item type is picked: the card beside the form, or a dropdown at its top when
+/// the page is too narrow for both.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeChoice {
+    Beside,
+    Dropdown,
+}
+
+fn show_form(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    type_choice: TypeChoice,
+) -> Option<EditorAction> {
     let mut action = None;
     show_form_heading(ui, draft);
     ui.add_space(14.0);
+    if type_choice == TypeChoice::Dropdown {
+        show_type_dropdown(ui, draft);
+        ui.add_space(ROW_GAP + 6.0);
+    }
     let body_height = (ui.available_height() - FOOTER_HEIGHT).max(120.0);
     egui::ScrollArea::vertical()
         .id_salt("vault_item_form")
@@ -604,6 +653,15 @@ fn show_row<T>(
     mut add_cell: impl FnMut(&mut egui::Ui, &T),
 ) {
     let spacing = ui.spacing().item_spacing;
+    if ui.available_width() < STACK_FIELDS_BELOW {
+        for (position, item) in items.iter().enumerate() {
+            if position > 0 {
+                ui.add_space(ROW_GAP);
+            }
+            ui.vertical(|ui| add_cell(ui, item));
+        }
+        return;
+    }
     let gap_count = u8::try_from(items.len().saturating_sub(1)).unwrap_or(u8::MAX);
     let gaps = CELL_GAP * f32::from(gap_count);
     let width = ui.available_width() - gaps;
@@ -676,6 +734,21 @@ fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
         return;
     }
     let spacing = ui.spacing().item_spacing;
+    if ui.available_width() < STACK_FIELDS_BELOW {
+        let label = show_caption(ui, "Name", true, |_| {});
+        show_text_input(
+            ui,
+            "vault_item_name",
+            &mut draft.entry.name,
+            name_hint(draft.entry.kind),
+            false,
+        )
+        .labelled_by(label);
+        ui.add_space(ROW_GAP);
+        show_caption(ui, "Environment", false, |_| {});
+        show_environment_switch(ui, &mut draft.entry.tags);
+        return;
+    }
     let name_width = ui.available_width() - ENVIRONMENT_SWITCH_WIDTH - CELL_GAP;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = CELL_GAP;

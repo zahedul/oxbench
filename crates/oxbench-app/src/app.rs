@@ -10,8 +10,9 @@ use crate::backend::workspace::Workspace;
 use crate::components::actions::{AppAction, FAVORITE_KEYS};
 use crate::components::card::show_card;
 use crate::components::command_palette::CommandPalette;
+use crate::components::icon_button::show_icon_button;
 use crate::components::settings_menu::{SettingsView, show_release_link};
-use crate::components::sidebar::show_sidebar;
+use crate::components::sidebar::{SidebarMode, show_sidebar};
 use crate::components::top_bar::{TopBarView, show_top_bar};
 use crate::panels::create_tool;
 use crate::panels::home::show_home;
@@ -20,7 +21,9 @@ use crate::panels::saved_clips::{queue_capture, read_clipboard_text};
 use crate::panels::tool::Tool;
 use crate::style::backdrop::{paint_canvas, paint_pattern};
 use crate::style::glass::Backdrop;
+use crate::style::icons;
 use crate::style::install_style;
+use crate::style::layout::{COMPACT_SIDEBAR_BELOW, COMPACT_SIDEBAR_WIDTH};
 use crate::style::motifs::Motif;
 use crate::style::page_art::paint_page_art;
 use crate::style::palette::Palette;
@@ -33,6 +36,7 @@ const PREVIOUS_TOOL_SHORTCUT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::ArrowUp);
 const SIDEBAR_WIDTH: f32 = 232.0;
 const SIDEBAR_MIN_WIDTH: f32 = 200.0;
+const SIDEBAR_PADDING: u8 = 12;
 /// Space between the page header and the tool or home screen below it.
 const CONTENT_GAP: f32 = 18.0;
 const PALETTE_SHORTCUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
@@ -123,10 +127,24 @@ impl OxbenchApp {
     }
 
     /// A newer release is announced at the foot of the sidebar until the app restarts.
-    fn show_update_notice(&self, ui: &mut egui::Ui) {
+    fn show_update_notice(&self, ui: &mut egui::Ui, mode: SidebarMode) {
         let Some(Ok(UpdateStatus::Available { version, page })) = self.updates.outcome() else {
             return;
         };
+        if mode == SidebarMode::Compact {
+            // No room for the card; the icon opens the release page and names the version.
+            egui::Panel::bottom("update_notice")
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        let caption = format!("Version {version} is ready to download");
+                        if show_icon_button(ui, icons::ARROW_SQUARE_OUT, &caption).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                        }
+                    });
+                });
+            return;
+        }
         egui::Panel::bottom("update_notice")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
@@ -229,25 +247,44 @@ impl eframe::App for OxbenchApp {
         let palette = Palette::of_context(&ctx);
         let window = ui.max_rect();
         paint_canvas(ui.painter(), window, &palette);
-        egui::Panel::left("sidebar")
-            .resizable(true)
-            .default_size(SIDEBAR_WIDTH)
-            .min_size(SIDEBAR_MIN_WIDTH)
+        let sidebar_mode = if window.width() < COMPACT_SIDEBAR_BELOW {
+            SidebarMode::Compact
+        } else {
+            SidebarMode::Full
+        };
+        // Each mode is its own panel, so the width the user dragged the full sidebar to
+        // survives a trip through the icon-only one.
+        let sidebar = match sidebar_mode {
+            SidebarMode::Full => egui::Panel::left("sidebar")
+                .resizable(true)
+                .default_size(SIDEBAR_WIDTH)
+                .min_size(SIDEBAR_MIN_WIDTH),
+            SidebarMode::Compact => egui::Panel::left("sidebar_compact")
+                .resizable(false)
+                .exact_size(COMPACT_SIDEBAR_WIDTH),
+        };
+        sidebar
             .show_separator_line(false)
             .frame(
                 egui::Frame::default()
                     .fill(palette.sidebar)
-                    .inner_margin(egui::Margin::symmetric(12, 0)),
+                    .inner_margin(egui::Margin::symmetric(SIDEBAR_PADDING.cast_signed(), 0)),
             )
             .show(ui, |ui| {
-                let edge = ui.max_rect().right() + 12.0;
+                let edge = ui.max_rect().right() + f32::from(SIDEBAR_PADDING);
                 ui.painter().vline(
                     edge - 0.5,
                     ui.clip_rect().y_range(),
                     egui::Stroke::new(1.0, palette.sidebar_border),
                 );
-                self.show_update_notice(ui);
-                show_sidebar(ui, &self.workspace, &palette_shortcut, &mut actions);
+                self.show_update_notice(ui, sidebar_mode);
+                show_sidebar(
+                    ui,
+                    &self.workspace,
+                    &palette_shortcut,
+                    sidebar_mode,
+                    &mut actions,
+                );
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)

@@ -517,6 +517,57 @@ fn seed_sample_vault(password: &str) {
     VaultStore::in_folder(&folder).write(&file).unwrap();
 }
 
+/// The vault at window widths where the sidebar turns to icons and the panes fold.
+#[test]
+#[ignore = "writes screenshots; run with --ignored"]
+fn render_responsive_screenshots() {
+    use egui::accesskit::Role;
+    const PASSWORD: &str = "sample vault password";
+
+    let output_dir =
+        std::env::var("OXBENCH_SCREENSHOT_DIR").unwrap_or_else(|_| "target/screenshots".to_owned());
+    std::fs::create_dir_all(&output_dir).unwrap();
+    for width in [960.0_f32, 740.0] {
+        let name = |screen: &str| format!("narrow-{screen}-{width}");
+        seed_sample_vault(PASSWORD);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, 760.0))
+            .with_theme(egui::Theme::Light)
+            .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+        harness.state_mut().workspace.open_tool(ToolId::Vault);
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-locked"));
+        harness.get_by_label("Master password").focus();
+        harness.run();
+        harness.get_by_label("Master password").type_text(PASSWORD);
+        harness.run();
+        harness.get_by_label("Unlock vault").click();
+        for _ in 0..100 {
+            harness.step();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault"));
+        harness.get_by_label_contains("GitHub").click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-item"));
+        harness.get_by_label("+ New item").click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-new-item"));
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Button, "Vault settings")
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Change master password")
+            .click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-settings"));
+    }
+}
+
 /// The first-use wizard, in an app with no vault yet.
 fn render_vault_setup(theme: egui::Theme, output_dir: &str, theme_name: &str) {
     let _ = std::fs::remove_dir_all(crate::panels::vault::vault_folder());
@@ -777,6 +828,15 @@ fn render_password_change(
         .click();
     wait_for_label(harness, "Save your new recovery key");
     save_render(harness, output_dir, &format!("vault-new-key-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-key-lower-{theme_name}"),
+    );
     harness
         .get_by_role_and_label(Role::Button, "Cancel")
         .click();
