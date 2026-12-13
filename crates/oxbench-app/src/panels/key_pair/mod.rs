@@ -119,6 +119,7 @@ impl KeyPairGenerator {
                 .add_sized(
                     [ui.available_width(), FIELD_HEIGHT],
                     egui::TextEdit::singleline(&mut self.comment)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id_salt("key_pair_comment")
                         .hint_text("you@laptop")
                         .align(egui::Align2::LEFT_CENTER),

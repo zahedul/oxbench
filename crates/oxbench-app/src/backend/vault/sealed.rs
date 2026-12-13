@@ -359,10 +359,6 @@ impl UnlockedVault {
     }
 
     /// A new recovery key; the old one stops working at the next `seal`.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the vault settings (issue #8) will offer it")
-    )]
     pub fn replace_recovery_key<R: CryptoRng>(
         &mut self,
         rng: &mut R,
@@ -467,7 +463,7 @@ mod tests {
     #[test]
     fn the_recovery_key_resets_a_forgotten_password() {
         let (file, recovery_key) = new_vault_file("forgotten");
-        let typed = recovery_key.words().collect::<Vec<_>>().join(" ");
+        let typed = recovery_key.grouped().to_lowercase();
         let mut opened =
             UnlockedVault::unlock_with_recovery_key(&file, &RecoveryKey::parse(&typed).unwrap())
                 .unwrap();

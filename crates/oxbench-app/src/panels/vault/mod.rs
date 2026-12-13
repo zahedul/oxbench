@@ -4,9 +4,15 @@
 
 mod browser;
 mod clipboard;
+mod custom_fields;
 mod detail;
 mod editor;
+mod env_table;
+mod key_changes;
 mod lock_screens;
+mod note_editor;
+mod settings;
+mod setup_wizard;
 
 #[cfg(test)]
 mod tests;
@@ -16,16 +22,19 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 use crate::APP_NAME;
+use crate::backend::save_file::SaveOutcome;
 use crate::backend::tasks::JobSlot;
 use crate::backend::vault::VaultError;
-use crate::backend::vault::entries::VaultContents;
+use crate::backend::vault::entries::{VaultContents, VaultSettings};
 use crate::backend::vault::recovery::RecoveryKey;
 use crate::backend::vault::sealed::{CreatedVault, KdfCost, OpenedVault, UnlockedVault};
 use crate::backend::vault::store::VaultStore;
 use crate::components::status::StatusTone;
 use crate::panels::tool::Tool;
 use browser::Browser;
-use lock_screens::{ResetForm, SetupForm, UnlockForm};
+use lock_screens::{ResetForm, UnlockForm};
+use settings::SettingsPage;
+use setup_wizard::{RecoveryAction, RecoveryForm, SetupAction, SetupForm};
 
 const AUTO_LOCK_AFTER: Duration = Duration::from_mins(5);
 const LOCK_SHORTCUT: egui::KeyboardShortcut =
@@ -35,6 +44,8 @@ const LOCK_SHORTCUT: egui::KeyboardShortcut =
 enum KeyJob {
     Created(Result<CreatedVault, VaultError>),
     Opened(Result<OpenedVault, VaultError>),
+    /// The vault with a new password or recovery key, once the current password checked out.
+    KeysChanged(Result<key_changes::ChangedKeys, VaultError>),
 }
 
 /// The open vault: its key, what it holds, and how it is being browsed.
@@ -42,16 +53,22 @@ pub struct Session {
     vault: UnlockedVault,
     contents: VaultContents,
     browser: Browser,
+    /// Open in place of the browser while the user is in the vault settings.
+    settings: Option<SettingsPage>,
+}
+
+/// A vault made in memory but not yet saved: it is written only once the user has typed back
+/// the end of the recovery key, so going Back leaves nothing on disk.
+pub struct PendingVault {
+    created: CreatedVault,
+    setup: SetupForm,
+    form: RecoveryForm,
 }
 
 enum Screen {
     Setup(SetupForm),
-    /// Shown once, right after the vault is made.
-    RecoveryKey {
-        session: Box<Session>,
-        key: RecoveryKey,
-        has_saved_it: bool,
-    },
+    /// Shown once, right after the keys are made.
+    RecoveryKey(Box<PendingVault>),
     Locked(UnlockForm),
     Reset(ResetForm),
     Unlocked(Box<Session>),
@@ -177,28 +194,102 @@ impl VaultTool {
         match result {
             KeyJob::Created(Ok(created)) => self.finish_create(created),
             KeyJob::Opened(Ok(opened)) => self.finish_open(opened),
-            KeyJob::Created(Err(error)) | KeyJob::Opened(Err(error)) => {
+            KeyJob::KeysChanged(Ok(changed)) => self.finish_key_change(changed),
+            KeyJob::KeysChanged(Err(VaultError::WrongPassword)) => {
+                self.notice = Some((
+                    StatusTone::Error,
+                    "That isn't the current password.".to_owned(),
+                ));
+            }
+            KeyJob::Created(Err(error))
+            | KeyJob::Opened(Err(error))
+            | KeyJob::KeysChanged(Err(error)) => {
                 self.notice = Some((StatusTone::Error, error.to_string()));
             }
         }
     }
 
     fn finish_create(&mut self, created: CreatedVault) {
+        let Screen::Setup(setup) =
+            std::mem::replace(&mut self.screen, Screen::Setup(SetupForm::default()))
+        else {
+            return;
+        };
+        self.notice = None;
+        self.screen = Screen::RecoveryKey(Box::new(PendingVault {
+            created,
+            setup,
+            form: RecoveryForm::default(),
+        }));
+    }
+
+    fn handle_recovery_action(&mut self, action: RecoveryAction) {
+        match action {
+            RecoveryAction::Open => {
+                let Screen::RecoveryKey(pending) =
+                    std::mem::replace(&mut self.screen, Screen::Setup(SetupForm::default()))
+                else {
+                    return;
+                };
+                self.open_new_vault(pending);
+            }
+            RecoveryAction::Back => {
+                let Screen::RecoveryKey(pending) =
+                    std::mem::replace(&mut self.screen, Screen::Setup(SetupForm::default()))
+                else {
+                    return;
+                };
+                self.notice = None;
+                self.screen = Screen::Setup(pending.setup);
+            }
+            RecoveryAction::Saved(SaveOutcome::Saved { file_name }) => {
+                self.notice = Some((
+                    StatusTone::Success,
+                    format!("Saved {file_name}. Move it somewhere safe, then delete this copy."),
+                ));
+            }
+            RecoveryAction::Saved(SaveOutcome::Failed { message }) => {
+                self.notice = Some((StatusTone::Error, message));
+            }
+        }
+    }
+
+    /// Saves the new vault, empty but for its settings, and opens it.
+    fn open_new_vault(&mut self, pending: Box<PendingVault>) {
+        let PendingVault {
+            created,
+            setup,
+            form,
+        } = *pending;
         let mut session = Box::new(Session {
             vault: created.vault,
-            contents: VaultContents::default(),
+            contents: VaultContents {
+                settings: VaultSettings {
+                    should_auto_lock: setup.should_auto_lock,
+                },
+                ..VaultContents::default()
+            },
             browser: Browser::default(),
+            settings: None,
         });
         if let Err(error) = save_session(&self.store, &mut session) {
             self.notice = Some((StatusTone::Error, error));
+            self.screen = Screen::RecoveryKey(Box::new(PendingVault {
+                created: CreatedVault {
+                    vault: session.vault,
+                    recovery_key: created.recovery_key,
+                },
+                setup,
+                form,
+            }));
             return;
         }
+        self.notice = Some((
+            StatusTone::Success,
+            "Your vault is ready. Add your first item with + New item.".to_owned(),
+        ));
         self.last_activity = Instant::now();
-        self.screen = Screen::RecoveryKey {
-            session,
-            key: created.recovery_key,
-            has_saved_it: false,
-        };
+        self.screen = Screen::Unlocked(session);
     }
 
     fn finish_open(&mut self, opened: OpenedVault) {
@@ -213,6 +304,7 @@ impl VaultTool {
             vault: opened.vault,
             contents,
             browser: Browser::default(),
+            settings: None,
         });
         // A reset changed the password in memory; write it out now.
         if matches!(self.screen, Screen::Reset(_)) {
@@ -236,10 +328,18 @@ impl VaultTool {
     }
 
     fn lock_when_idle(&mut self, ui: &egui::Ui) {
-        if !matches!(
-            self.screen,
-            Screen::Unlocked(_) | Screen::RecoveryKey { .. }
-        ) {
+        let Screen::Unlocked(session) = &self.screen else {
+            return;
+        };
+        if !session.contents.settings.should_auto_lock {
+            return;
+        }
+        let has_lost_focus = ui.input(|input| input.viewport().focused == Some(false));
+        if has_lost_focus {
+            self.lock(Some((
+                StatusTone::Neutral,
+                "Locked when Oxbench lost focus.".to_owned(),
+            )));
             return;
         }
         let is_active =
@@ -284,22 +384,24 @@ impl Tool for VaultTool {
         let is_working = self.is_working();
         match &mut self.screen {
             Screen::Setup(form) => {
-                if let Some(password) =
-                    lock_screens::show_setup(ui, form, is_working, self.notice.as_ref())
-                {
-                    self.start_create(&ctx, password);
+                match setup_wizard::show_password_step(ui, form, is_working, self.notice.as_ref()) {
+                    Some(SetupAction::Continue(password)) => self.start_create(&ctx, password),
+                    Some(SetupAction::Cancel) => {
+                        self.notice = None;
+                        *form = SetupForm::default();
+                    }
+                    None => {}
                 }
             }
-            Screen::RecoveryKey {
-                key, has_saved_it, ..
-            } => {
-                if lock_screens::show_recovery_key(ui, key, has_saved_it) {
-                    let Screen::RecoveryKey { session, .. } =
-                        std::mem::replace(&mut self.screen, Screen::Locked(UnlockForm::default()))
-                    else {
-                        return;
-                    };
-                    self.screen = Screen::Unlocked(session);
+            Screen::RecoveryKey(pending) => {
+                let action = setup_wizard::show_recovery_step(
+                    ui,
+                    &pending.created.recovery_key,
+                    &mut pending.form,
+                    self.notice.as_ref(),
+                );
+                if let Some(action) = action {
+                    self.handle_recovery_action(action);
                 }
             }
             Screen::Locked(form) => {
@@ -330,7 +432,25 @@ impl Tool for VaultTool {
                 }
             }
             Screen::Unlocked(session) => {
+                if let Some(page) = &mut session.settings {
+                    let action = settings::show_settings(
+                        ui,
+                        page,
+                        session.contents.settings,
+                        session.contents.entries.len(),
+                        is_working,
+                        self.notice.as_ref(),
+                    );
+                    if let Some(action) = action {
+                        self.handle_settings_action(action, &ctx);
+                    }
+                    return;
+                }
                 let outcome = browser::show_browser(ui, session, self.notice.as_ref());
+                if let Some(section) = outcome.open_settings {
+                    session.settings = Some(SettingsPage::new(section));
+                    self.notice = None;
+                }
                 if outcome.is_changed {
                     self.notice = match save_session(&self.store, session) {
                         Ok(()) => outcome

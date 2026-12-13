@@ -37,6 +37,7 @@ impl QueryPanel {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.expression)
+                    .align(egui::Align2::LEFT_CENTER)
                     .hint_text("$.orders[?@.total > 50].id")
                     .code_editor()
                     .desired_width(ui.available_width() - 110.0),

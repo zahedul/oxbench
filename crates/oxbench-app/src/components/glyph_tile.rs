@@ -1,8 +1,9 @@
-//! The small monospace marks that stand for each tool, such as `{ }` or `JWT`, on a rounded tile.
+//! The small marks that stand for each tool on a rounded tile: monospace letters such as `{ }` or
+//! `JWT`, or a single icon.
 
 use eframe::egui::{self, Align2, Rect, Shadow, Stroke};
 
-use crate::style::fonts::{Weight, mono_font};
+use crate::style::fonts::{Weight, icon_font, mono_font};
 use crate::style::palette::Palette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,13 +85,24 @@ pub fn paint_glyph_tile(
             egui::StrokeKind::Inside,
         );
     }
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        glyph,
-        mono_font(size.font_size(), Weight::Semibold),
-        text,
-    );
+    let font = if is_icon_glyph(glyph) {
+        icon_font(size.font_size() * ICON_SCALE)
+    } else {
+        mono_font(size.font_size(), Weight::Semibold)
+    };
+    painter.text(rect.center(), Align2::CENTER_CENTER, glyph, font, text);
+}
+
+/// Icons are drawn larger than letters so they fill the tile about as much.
+const ICON_SCALE: f32 = 1.5;
+
+/// A single Phosphor glyph, which sits in Unicode's private use area, rather than letters.
+fn is_icon_glyph(glyph: &str) -> bool {
+    let mut characters = glyph.chars();
+    matches!(
+        (characters.next(), characters.next()),
+        (Some('\u{E000}'..='\u{F8FF}'), None)
+    )
 }
 
 /// Allocates a tile in the layout and paints it.

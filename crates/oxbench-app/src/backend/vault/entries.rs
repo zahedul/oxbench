@@ -1,4 +1,4 @@
-//! What the vault holds: entries of seven types, each a list of labelled fields, any of which
+//! What the vault holds: entries of nine types, each a list of labelled fields, any of which
 //! can be secret. Stored as JSON inside the encrypted file.
 
 use serde::{Deserialize, Serialize};
@@ -12,18 +12,22 @@ pub enum EntryKind {
     Database,
     Cloud,
     EnvFile,
+    Certificate,
+    Wifi,
     SecureNote,
 }
 
 impl EntryKind {
     /// In the order the Types column lists them.
-    pub const ALL: [EntryKind; 7] = [
+    pub const ALL: [EntryKind; 9] = [
         EntryKind::Login,
         EntryKind::ApiKey,
         EntryKind::SshKey,
         EntryKind::Database,
         EntryKind::Cloud,
         EntryKind::EnvFile,
+        EntryKind::Certificate,
+        EntryKind::Wifi,
         EntryKind::SecureNote,
     ];
 
@@ -36,6 +40,8 @@ impl EntryKind {
             EntryKind::Database => "Databases",
             EntryKind::Cloud => "Cloud",
             EntryKind::EnvFile => "Env files",
+            EntryKind::Certificate => "Certificates",
+            EntryKind::Wifi => "Wi-Fi",
             EntryKind::SecureNote => "Secure notes",
         }
     }
@@ -48,20 +54,43 @@ impl EntryKind {
             EntryKind::Database => "Database",
             EntryKind::Cloud => "Cloud account",
             EntryKind::EnvFile => "Env file",
+            EntryKind::Certificate => "Certificate",
+            EntryKind::Wifi => "Wi-Fi",
             EntryKind::SecureNote => "Secure note",
         }
+    }
+
+    /// Whether new entries of this kind get a rotation reminder: the ones holding a password or
+    /// key that should be changed now and then.
+    pub const fn is_rotated(self) -> bool {
+        matches!(
+            self,
+            EntryKind::Login
+                | EntryKind::ApiKey
+                | EntryKind::SshKey
+                | EntryKind::Database
+                | EntryKind::Cloud
+        )
     }
 
     /// The fields a new entry of this kind starts with: label and whether it is secret.
     pub const fn template(self) -> &'static [(&'static str, bool)] {
         match self {
             EntryKind::Login => &[("Website", false), ("Username", false), ("Password", true)],
-            EntryKind::ApiKey => &[("Service", false), ("Key", true), ("Expires", false)],
+            EntryKind::ApiKey => &[
+                ("Service", false),
+                ("Key type", false),
+                ("Key", true),
+                ("Base URL", false),
+                ("Expires", false),
+                ("Scopes", false),
+            ],
             EntryKind::SshKey => &[
                 ("Host", false),
                 ("Port", false),
                 ("User", false),
                 ("Private key", true),
+                ("Key type", false),
                 ("Passphrase", true),
                 ("Public key", false),
             ],
@@ -80,9 +109,61 @@ impl EntryKind {
                 ("Secret access key", true),
                 ("Region", false),
                 ("Console URL", false),
+                ("IAM user", false),
+                ("Password", true),
             ],
             EntryKind::EnvFile => &[("Variables", true)],
+            EntryKind::Certificate => &[
+                ("Common name", false),
+                ("Issuer", false),
+                ("Expires", false),
+                ("Certificate", false),
+                ("Private key", true),
+                ("Passphrase", true),
+            ],
+            EntryKind::Wifi => &[
+                ("Network name", false),
+                ("Security", false),
+                ("Password", true),
+                ("Hidden network", false),
+                ("Band", false),
+            ],
             EntryKind::SecureNote => &[("Note", true)],
+        }
+    }
+}
+
+/// What a custom field holds, which decides how it is typed in and shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    #[default]
+    Text,
+    Secret,
+    Url,
+    Email,
+    Date,
+    Note,
+}
+
+impl FieldKind {
+    pub const ALL: [Self; 6] = [
+        Self::Text,
+        Self::Secret,
+        Self::Url,
+        Self::Email,
+        Self::Date,
+        Self::Note,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text",
+            Self::Secret => "Secret",
+            Self::Url => "URL",
+            Self::Email => "Email",
+            Self::Date => "Date",
+            Self::Note => "Note",
         }
     }
 }
@@ -92,6 +173,44 @@ pub struct Field {
     pub label: String,
     pub value: String,
     pub is_secret: bool,
+    /// Fields saved before custom fields had types read as Text, or as Secret when hidden.
+    #[serde(default)]
+    #[zeroize(skip)]
+    pub kind: FieldKind,
+}
+
+impl Field {
+    pub fn new(label: &str, is_secret: bool) -> Self {
+        Self {
+            label: label.to_owned(),
+            value: String::new(),
+            is_secret,
+            kind: if is_secret {
+                FieldKind::Secret
+            } else {
+                FieldKind::Text
+            },
+        }
+    }
+
+    /// An empty, unnamed custom field of `kind`.
+    pub fn custom(kind: FieldKind) -> Self {
+        Self {
+            label: String::new(),
+            value: String::new(),
+            is_secret: kind == FieldKind::Secret,
+            kind,
+        }
+    }
+
+    /// The field's type, counting a hidden field from before types existed as Secret.
+    pub fn kind(&self) -> FieldKind {
+        if self.is_secret {
+            FieldKind::Secret
+        } else {
+            self.kind
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,7 +225,24 @@ pub struct Entry {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_used_at: i64,
+    /// Days between reminders to change the secret; `None` for never.
+    #[serde(default = "default_rotation_days")]
+    pub rotation_days: Option<u32>,
 }
+
+pub const DEFAULT_ROTATION_DAYS: u32 = 90;
+
+/// Entries saved before reminders could be chosen had a fixed 90-day one.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "serde's default must return the field's type"
+)]
+const fn default_rotation_days() -> Option<u32> {
+    Some(DEFAULT_ROTATION_DAYS)
+}
+
+/// The environments an entry can belong to, kept as tags so the tag filter covers them.
+pub const ENVIRONMENTS: [&str; 3] = ["dev", "staging", "prod"];
 
 impl Entry {
     pub fn new(id: String, kind: EntryKind, name: String, now: i64) -> Self {
@@ -117,18 +253,55 @@ impl Entry {
             fields: kind
                 .template()
                 .iter()
-                .map(|(label, is_secret)| Field {
-                    label: (*label).to_owned(),
-                    value: String::new(),
-                    is_secret: *is_secret,
-                })
+                .map(|(label, is_secret)| Field::new(label, *is_secret))
                 .collect(),
             tags: Vec::new(),
             notes: String::new(),
             created_at: now,
             updated_at: now,
             last_used_at: now,
+            rotation_days: kind.is_rotated().then_some(DEFAULT_ROTATION_DAYS),
         }
+    }
+
+    /// `dev`, `staging` or `prod`, when one of those is among the tags.
+    pub fn environment(&self) -> Option<&str> {
+        self.tags
+            .iter()
+            .map(String::as_str)
+            .find(|tag| ENVIRONMENTS.contains(tag))
+    }
+
+    /// `postgres://app_rw:••••@db-prod.internal:5432/orders` for a database with a host. With
+    /// `is_masked` false the real password is used, for copying.
+    pub fn connection_string(&self, is_masked: bool) -> Option<String> {
+        if self.kind != EntryKind::Database {
+            return None;
+        }
+        let host = self.field("Host")?;
+        let engine = self.field("Engine").map_or_else(
+            || "postgres".to_owned(),
+            |engine| engine_scheme(engine).to_owned(),
+        );
+        let user = self.field("Username").unwrap_or_default();
+        let password = self.field("Password").unwrap_or_default();
+        let port = self
+            .field("Port")
+            .map_or_else(String::new, |port| format!(":{port}"));
+        let database = self
+            .field("Database")
+            .map_or_else(String::new, |name| format!("/{name}"));
+        let secret = if is_masked {
+            "••••••••"
+        } else {
+            password
+        };
+        let credentials = match (user.is_empty(), password.is_empty()) {
+            (true, _) => String::new(),
+            (false, true) => format!("{user}@"),
+            (false, false) => format!("{user}:{secret}@"),
+        };
+        Some(format!("{engine}://{credentials}{host}{port}{database}"))
     }
 
     pub fn field(&self, label: &str) -> Option<&str> {
@@ -154,6 +327,8 @@ impl Entry {
             EntryKind::EnvFile => self
                 .field("Variables")
                 .map(|text| count_variables(text).to_string() + " variables"),
+            EntryKind::Certificate => self.field("Common name").map(str::to_owned),
+            EntryKind::Wifi => self.field("Network name").map(str::to_owned),
             EntryKind::SecureNote => None,
         };
         summary.unwrap_or_else(|| self.kind.singular().to_owned())
@@ -193,6 +368,19 @@ pub fn mask_secret(secret: &str) -> String {
     format!("{start}••••{end}")
 }
 
+/// The URL scheme for an engine as picked in the form, such as `mysql` for "MySQL".
+fn engine_scheme(engine: &str) -> &str {
+    match engine.to_lowercase().as_str() {
+        "postgres" | "postgresql" => "postgres",
+        "mysql" => "mysql",
+        "mariadb" => "mariadb",
+        "sql server" | "sqlserver" | "mssql" => "sqlserver",
+        "mongodb" => "mongodb",
+        "redis" => "redis",
+        _ => engine,
+    }
+}
+
 fn count_variables(text: &str) -> usize {
     text.lines()
         .map(str::trim)
@@ -203,6 +391,23 @@ fn count_variables(text: &str) -> usize {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VaultContents {
     pub entries: Vec<Entry>,
+    /// Kept inside the encrypted file, so nobody can switch auto-lock off without the password.
+    #[serde(default)]
+    pub settings: VaultSettings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultSettings {
+    /// Lock after a few idle minutes, and as soon as the window loses focus.
+    pub should_auto_lock: bool,
+}
+
+impl Default for VaultSettings {
+    fn default() -> Self {
+        Self {
+            should_auto_lock: true,
+        }
+    }
 }
 
 impl VaultContents {
@@ -306,7 +511,11 @@ mod tests {
     fn summaries_never_show_a_secret() {
         assert_eq!(database().summary(), "app_rw @ db-prod.internal");
         let mut key = Entry::new("2".to_owned(), EntryKind::ApiKey, "Payments".to_owned(), 0);
-        key.fields[1].value = "sk_live_abcdefgh12344f2a".to_owned();
+        key.fields
+            .iter_mut()
+            .find(|field| field.label == "Key")
+            .unwrap()
+            .value = "sk_live_abcdefgh12344f2a".to_owned();
         assert_eq!(key.summary(), "sk_live_••••4f2a");
         assert_eq!(mask_secret("short"), "••••••••");
     }
@@ -335,6 +544,7 @@ mod tests {
         );
         let contents = VaultContents {
             entries: vec![older, database(), note],
+            ..VaultContents::default()
         };
         let names = |list: Vec<&Entry>| {
             list.into_iter()
@@ -358,8 +568,52 @@ mod tests {
     fn contents_round_trip_as_json() {
         let contents = VaultContents {
             entries: vec![database()],
+            ..VaultContents::default()
         };
         let json = contents.to_json().unwrap();
         assert_eq!(VaultContents::from_json(&json).unwrap(), contents);
+    }
+
+    #[test]
+    fn connection_strings_mask_the_password_unless_copied() {
+        let mut entry = Entry::new("db".to_owned(), EntryKind::Database, "Prod".to_owned(), 0);
+        let password = crate::test_support::plain_password();
+        for (label, value) in [
+            ("Engine", "MySQL"),
+            ("Host", "db.internal"),
+            ("Port", "3306"),
+            ("Database", "shop"),
+            ("Username", "app"),
+            ("Password", password.as_str()),
+        ] {
+            if let Some(field) = entry.fields.iter_mut().find(|field| field.label == label) {
+                value.clone_into(&mut field.value);
+            }
+        }
+        assert_eq!(
+            entry.connection_string(true).as_deref(),
+            Some("mysql://app:••••••••@db.internal:3306/shop")
+        );
+        assert_eq!(
+            entry.connection_string(false),
+            Some(format!("mysql://app:{password}@db.internal:3306/shop"))
+        );
+    }
+
+    #[test]
+    fn older_entries_keep_a_ninety_day_reminder_and_new_kinds_get_one_when_rotated() {
+        let saved = r#"{"id":"a","kind":"Login","name":"Old","fields":[],"tags":["prod"],"notes":"",
+            "created_at":0,"updated_at":0,"last_used_at":0}"#;
+        let entry: Entry = serde_json::from_str(saved).unwrap();
+        assert_eq!(entry.rotation_days, Some(DEFAULT_ROTATION_DAYS));
+        assert_eq!(entry.environment(), Some("prod"));
+        let note = Entry::new("n".to_owned(), EntryKind::SecureNote, "N".to_owned(), 0);
+        assert_eq!(note.rotation_days, None);
+        let wifi = Entry::new("w".to_owned(), EntryKind::Wifi, "Home".to_owned(), 0);
+        assert!(
+            wifi.fields
+                .iter()
+                .any(|field| field.label == "Password" && field.is_secret)
+        );
     }
 }

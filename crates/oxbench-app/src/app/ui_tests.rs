@@ -1,5 +1,6 @@
 //! Drives the real app headlessly: clicks, key presses and typed text, as a user would.
 
+use crate::test_support::{sample_access_secret, strong_password};
 use eframe::egui::{self, Event, Key, Modifiers, ThemePreference};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -314,6 +315,7 @@ fn render_screenshots() {
 
         render_compare_and_network_tools(&mut harness, &output_dir, theme_name);
         render_step_eight_tools(&mut harness, &output_dir, theme_name);
+        render_vault_setup(theme, &output_dir, theme_name);
 
         harness.state_mut().updates = available_update();
         harness
@@ -401,10 +403,14 @@ fn render_step_eight_tools(
 
     harness.state_mut().workspace.open_tool(ToolId::SavedClips);
     harness.run();
+    let database_url = format!(
+        "postgres://app:{}@db.internal:5432/app",
+        crate::test_support::plain_password()
+    );
     for capture in [
         "https://staging.example.com/login",
         "Meeting notes: ship the redesign on Friday",
-        "postgres://app:s3cret@db.internal:5432/app",
+        database_url.as_str(),
     ] {
         queue_capture(&harness.ctx, Ok(capture.to_owned()));
     }
@@ -448,9 +454,9 @@ fn seed_sample_vault(password: &str) {
                     "Postgres",
                     "db-prod.internal",
                     "5432",
-                    "innocube",
+                    "orders",
                     "app_rw",
-                    "Tq7!vR2#mZp9$Lw4xK8e",
+                    strong_password().as_str(),
                 ],
                 &["prod"],
                 0,
@@ -458,14 +464,14 @@ fn seed_sample_vault(password: &str) {
             item(
                 EntryKind::Login,
                 "GitHub",
-                &["github.com", "zahed", "hunter2-but-longer"],
+                &["github.com", "ada", "hunter2-but-longer"],
                 &["personal"],
                 3,
             ),
             item(
                 EntryKind::ApiKey,
                 "Stripe · live",
-                &["Stripe", "sk_live_51Hx9aQ2f8Ke4f2a", "2027-06-30"],
+                &["Stripe", "Secret key", "sk_live_51Hx9aQ2f8Ke4f2a"],
                 &["prod"],
                 12,
             ),
@@ -498,6 +504,7 @@ fn seed_sample_vault(password: &str) {
                 60,
             ),
         ],
+        ..VaultContents::default()
     };
     let cheap = KdfCost {
         memory_kib: 64,
@@ -515,12 +522,69 @@ fn seed_sample_vault(password: &str) {
     VaultStore::in_folder(&folder).write(&file).unwrap();
 }
 
-fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+/// The vault at window widths where the sidebar turns to icons and the panes fold.
+#[test]
+#[ignore = "writes screenshots; run with --ignored"]
+fn render_responsive_screenshots() {
+    use egui::accesskit::Role;
+    const PASSWORD: &str = "sample vault password";
+
+    let output_dir =
+        std::env::var("OXBENCH_SCREENSHOT_DIR").unwrap_or_else(|_| "target/screenshots".to_owned());
+    std::fs::create_dir_all(&output_dir).unwrap();
+    for width in [960.0_f32, 740.0] {
+        let name = |screen: &str| format!("narrow-{screen}-{width}");
+        seed_sample_vault(PASSWORD);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, 760.0))
+            .with_theme(egui::Theme::Light)
+            .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+        harness.state_mut().workspace.open_tool(ToolId::Vault);
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-locked"));
+        harness.get_by_label("Master password").focus();
+        harness.run();
+        harness.get_by_label("Master password").type_text(PASSWORD);
+        harness.run();
+        harness.get_by_label("Unlock vault").click();
+        for _ in 0..100 {
+            harness.step();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault"));
+        harness.get_by_label_contains("GitHub").click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-item"));
+        harness.get_by_label("+ New item").click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-new-item"));
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::Button, "Vault settings")
+            .click();
+        harness.run();
+        harness
+            .get_by_role_and_label(Role::MenuItem, "Change master password")
+            .click();
+        harness.run();
+        save_render(&mut harness, &output_dir, &name("vault-settings"));
+    }
+    render_scrolled_list(&output_dir);
+}
+
+/// The vault list in a short window, scrolled part-way with the pointer over it, so the bar and
+/// both edge fades show.
+fn render_scrolled_list(output_dir: &str) {
     const PASSWORD: &str = "sample vault password";
     seed_sample_vault(PASSWORD);
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 520.0))
+        .with_theme(egui::Theme::Light)
+        .build_eframe(|creation_context| OxbenchApp::new(creation_context));
     harness.state_mut().workspace.open_tool(ToolId::Vault);
     harness.run();
-    save_render(harness, output_dir, &format!("vault-locked-{theme_name}"));
     harness.get_by_label("Master password").focus();
     harness.run();
     harness.get_by_label("Master password").type_text(PASSWORD);
@@ -531,9 +595,521 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     harness.run();
+    harness.get_by_label_contains("Bastion").scroll_to_me();
+    harness.run();
+    harness.get_by_label_contains("Bastion").hover();
+    harness.run();
+    save_render(&mut harness, output_dir, "scroll-list");
+}
+
+/// The first-use wizard, in an app with no vault yet.
+fn render_vault_setup(theme: egui::Theme, output_dir: &str, theme_name: &str) {
+    let _ = std::fs::remove_dir_all(crate::panels::vault::vault_folder());
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1280.0, 820.0))
+        .with_theme(theme)
+        .build_eframe(|creation_context| OxbenchApp::new(creation_context));
+    harness.state_mut().workspace.open_tool(ToolId::Vault);
+    harness.run();
+    for (field, text) in [
+        ("Master password", "sunset"),
+        ("Confirm password", "sunset"),
+    ] {
+        harness.get_by_label(field).focus();
+        harness.run();
+        harness.get_by_label(field).type_text(text);
+        harness.run();
+    }
+    harness
+        .get_by_label("I understand I need my recovery key if I lose access")
+        .click();
+    harness.run();
+    save_render(
+        &mut harness,
+        output_dir,
+        &format!("vault-setup-{theme_name}"),
+    );
+    harness.get_by_label("Continue to recovery key").click();
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.run();
+    save_render(
+        &mut harness,
+        output_dir,
+        &format!("vault-recovery-{theme_name}"),
+    );
+}
+
+fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    const PASSWORD: &str = "sample vault password";
+    seed_sample_vault(PASSWORD);
+    harness.state_mut().workspace.open_tool(ToolId::Vault);
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-locked-{theme_name}"));
+    harness.get_by_label("Master password").focus();
+    harness.run();
+    harness.get_by_label("Master password").type_text(PASSWORD);
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-locked-filled-{theme_name}"),
+    );
+    harness.get_by_label("Unlock vault").click();
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.run();
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
+    render_api_key(harness, output_dir, theme_name);
+    render_ssh_key(harness, output_dir, theme_name);
+    render_cloud_account(harness, output_dir, theme_name);
+    render_wifi(harness, output_dir, theme_name);
+    render_note_and_env_file(harness, output_dir, theme_name);
+    render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
     harness.run();
+}
+
+/// Adds a custom field of `kind` from the Add field menu, fills it and keeps it with Enter.
+fn add_custom_field(harness: &mut Harness<'_, OxbenchApp>, kind: &str, name: &str, value: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label_contains("Add field").scroll_to_me();
+    harness.run();
+    harness.get_by_label_contains("Add field").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::MenuItem, kind).click();
+    harness.run();
+    type_into_last(harness, "Field name", name);
+    type_into_last(harness, name, value);
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+}
+
+fn type_into_last(harness: &mut Harness<'_, OxbenchApp>, label: &str, text: &str) {
+    harness.query_all_by_label(label).last().unwrap().focus();
+    harness.run();
+    harness
+        .query_all_by_label(label)
+        .last()
+        .unwrap()
+        .type_text(text);
+    harness.run();
+}
+
+/// A new API key, filled in like its design, with two custom fields folded into chips.
+fn render_api_key(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "API key")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Name", "Payments API key"),
+        ("Service", "Stripe"),
+        ("API key", "sk_live_51HxQ2eKz8a9bQ"),
+        ("Base URL", "https://api.stripe.com/v1"),
+        ("Expires", "2027-03-01"),
+        ("Scopes", "charges:write customers:read "),
+        ("Notes", "Used by the billing service only."),
+        ("Tags", "billing "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    add_custom_field(harness, "Email", "Support contact", "billing@example.com");
+    add_custom_field(harness, "Date", "Audit date", "2027-01-15");
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-api-key-{theme_name}"),
+    );
+    harness.get_by_label_contains("Add field").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-api-key-lower-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Support contact")
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Support contact")
+            .is_some(),
+        "clicking a custom field's chip opens its row"
+    );
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TextInput, "Support contact")
+            .is_none(),
+        "Enter folds the row back into its chip"
+    );
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A new SSH key with a pasted private key, whose public key and type fill themselves in.
+fn render_ssh_key(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use crate::backend::keypair::{KeyAlgorithm, generate_key_pair};
+    use egui::accesskit::Role;
+    use rand::SeedableRng;
+
+    let pair = generate_key_pair(
+        KeyAlgorithm::Ed25519,
+        "deploy@10.0.4.12",
+        &mut rand::rngs::StdRng::seed_from_u64(7),
+    )
+    .unwrap();
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "SSH key")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Name", "Deploy server"),
+        ("Host", "10.0.4.12"),
+        ("Port", "22"),
+        ("User", "deploy"),
+        ("Private key", pair.private_openssh.as_str()),
+        ("Passphrase", "correct horse"),
+        ("Notes", "Authorised on the staging deploy host."),
+        ("Tags", "staging "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("deploy@10.0.4.12")
+            .is_some(),
+        "the public key, with its comment, is read from the private key"
+    );
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-ssh-key-{theme_name}"),
+    );
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A new cloud account, filled in like its design.
+fn render_cloud_account(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Cloud account")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Name", "AWS console"),
+        ("Account ID", "4821 9037 5512"),
+        ("Region", "eu-west-1"),
+        (
+            "Console URL",
+            "https://example.signin.aws.amazon.com/console",
+        ),
+        ("IAM user", "iam-admin"),
+        ("Password", strong_password().as_str()),
+        ("Access key ID", "AKIAIOSFODNN7WQ7K"),
+        ("Secret access key", sample_access_secret().as_str()),
+        ("Notes", "Break-glass admin. Use the role for daily work."),
+        ("Tags", "aws admin "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    add_custom_field(harness, "Email", "Support contact", "cloud@example.com");
+    add_custom_field(harness, "Date", "Audit date", "2027-01-15");
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-cloud-{theme_name}"),
+    );
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A new Wi-Fi network, filled in like its design, with its join code beside the fields.
+fn render_wifi(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Wi-Fi").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Prod").is_none(),
+        "a Wi-Fi network has no environment"
+    );
+    for (label, text) in [
+        ("Name", "Office Wi-Fi"),
+        ("Network name (SSID)", "Office Floor 2"),
+        ("Wi-Fi password", strong_password().as_str()),
+        ("Notes", "Guest network is separate."),
+        ("Tags", "shared "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    add_custom_field(harness, "Email", "Support contact", "it@example.com");
+    add_custom_field(harness, "Date", "Audit date", "2027-01-15");
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    assert!(harness.query_by_label("Wi-Fi join code").is_some());
+    save_render(harness, output_dir, &format!("vault-new-wifi-{theme_name}"));
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A secure note and an env file, filled in like their designs.
+fn render_note_and_env_file(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Secure note")
+        .click();
+    harness.run();
+    type_into_last(harness, "Title", "Recovery codes, registrar");
+    type_into_last(
+        harness,
+        "Note",
+        "# Registrar recovery codes\n\nAccount: example.com (registrar)\n\n- A8F3-22KD\n- \
+         9QZP-71LM\n- 4TXN-08VC\n\nPrinted copy is in the office safe.",
+    );
+    save_render(harness, output_dir, &format!("vault-new-note-{theme_name}"));
+    harness.get_by_label("Cancel").click();
+    harness.run();
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Env file")
+        .click();
+    harness.run();
+    type_into_last(harness, "Name", ".env, staging");
+    type_into_last(harness, "File name", ".env.staging");
+    for (key, value) in [
+        ("DATABASE_URL", "postgres://app:pw@db/staging"),
+        ("REDIS_URL", "redis://cache:6379"),
+        ("SECRET_KEY_BASE", "9f2c41d0a7b3e85c"),
+    ] {
+        harness.get_by_label_contains("Add variable").click();
+        harness.run();
+        type_into_last(harness, "Variable name", key);
+        type_into_last(harness, "Variable value", value);
+    }
+    save_render(harness, output_dir, &format!("vault-new-env-{theme_name}"));
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// The new-item page, filled in like the design's database credentials.
+fn render_new_database_item(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Database")
+        .click();
+    harness.run();
+    harness.get_by_label("Connection string").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-item-empty-{theme_name}"),
+    );
+    for (role, label, text) in [
+        (Role::TextInput, "Name", "Postgres, production"),
+        (Role::TextInput, "Host", "db-prod.example.internal"),
+        (Role::TextInput, "Port", "5432"),
+        (Role::TextInput, "Database", "orders"),
+        (Role::TextInput, "Username", "app_rw"),
+        (Role::PasswordInput, "Password", strong_password().as_str()),
+        (
+            Role::MultilineTextInput,
+            "Notes",
+            "Read-write role for the API. Rotate with the DBA after each release freeze.",
+        ),
+        (Role::TextInput, "Tags", "aws rds backend "),
+    ] {
+        harness.get_by_role_and_label(role, label).focus();
+        harness.run();
+        harness.get_by_role_and_label(role, label).type_text(text);
+        harness.run();
+    }
+    harness.get_by_role_and_label(Role::Button, "Prod").click();
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-new-item-{theme_name}"));
+    add_custom_field(harness, "Email", "Support contact", "ops@example.com");
+    add_custom_field(harness, "Secret", "Recovery PIN", "482913");
+    harness.get_by_label_contains("Add field").click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-add-field-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Text")
+        .click();
+    harness.run();
+    type_into_last(harness, "Field name", "support contact");
+    harness
+        .get_by_role_and_label(Role::Button, "Recovery PIN")
+        .click();
+    harness.run();
+    harness.get_by_label("Show Recovery PIN").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Show Recovery PIN").click();
+    harness.run();
+    harness.get_by_label("Recovery PIN").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-item-lower-{theme_name}"),
+    );
+    harness.get_by_label("Remove support contact").click();
+    harness.run();
+    harness.get_by_label_contains("Save to vault").click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-saved-item-{theme_name}"),
+    );
+    harness.get_by_label("NOTES").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-saved-item-lower-{theme_name}"),
+    );
+    render_password_change(harness, output_dir, theme_name);
+}
+
+/// The settings menu, then the change-password page part filled in.
+fn render_password_change(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness
+        .get_by_role_and_label(Role::Button, "Vault settings")
+        .click();
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-menu-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Change master password")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Current password", "sample vault password"),
+        ("New password", "violet-harbor-quiet"),
+        ("Confirm new password", "violet-harbor-quiet"),
+    ] {
+        harness.get_by_label(label).focus();
+        harness.run();
+        harness.get_by_label(label).type_text(text);
+        harness.run();
+    }
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-change-password-{theme_name}"),
+    );
+    harness
+        .get_by_label("Also create a new recovery key")
+        .click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-change-password-key-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Backup and export")
+        .click();
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-backup-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::Button, "Recovery key")
+        .click();
+    harness.run();
+    harness.get_by_label("Current password").focus();
+    harness.run();
+    harness
+        .get_by_label("Current password")
+        .type_text("sample vault password");
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Create new recovery key")
+        .click();
+    wait_for_label(harness, "Save your new recovery key");
+    save_render(harness, output_dir, &format!("vault-new-key-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-new-key-lower-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+}
+
+/// Steps the app until `label` shows, for screens that wait on background work.
+fn wait_for_label(harness: &mut Harness<'_, OxbenchApp>, label: &str) {
+    for _ in 0..400 {
+        harness.step();
+        if harness.query_by_label(label).is_some() {
+            harness.run();
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    panic!("{label} never showed");
 }
 
 fn save_render(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, name: &str) {

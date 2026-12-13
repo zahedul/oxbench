@@ -1,6 +1,50 @@
-# Oxbench
+<p align="center">
+  <img src="assets/icons/256x256.png" alt="Oxbench icon" width="112">
+</p>
 
-A personal, offline developer toolkit written in Rust with [egui](https://github.com/emilk/egui).
+<h1 align="center">Oxbench</h1>
+
+<p align="center">
+  <b>A Rust-made workbench for developers.</b><br>
+  Sixteen everyday tools in one fast desktop app. Offline by design: nothing leaves your machine.
+</p>
+
+<p align="center">
+  <a href="https://github.com/zahedul/oxbench/actions/workflows/ci.yml"><img src="https://github.com/zahedul/oxbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/zahedul/oxbench/releases"><img src="https://img.shields.io/github/v/release/zahedul/oxbench?include_prereleases&label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-informational" alt="macOS, Windows and Linux">
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20egui-b7410e" alt="Built with Rust and egui">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT licence">
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#tools">Tools</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="docs/user-guide.md">User guide</a> ·
+  <a href="docs/developer-guide.md">Developer guide</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+  <img src="docs/images/home-light.png" alt="Oxbench home: favorites, recently used tools and the sidebar with every tool">
+</picture>
+
+## Why Oxbench
+
+| | |
+|---|---|
+| **Offline** | Every tool runs on your device. No accounts, no telemetry, no tool makes a network call. |
+| **Private** | The Vault and Saved Clips are encrypted with AES-256-GCM; copied secrets clear themselves from the clipboard. |
+| **Native** | A Rust desktop app with no browser engine inside, built on egui. |
+| **Keyboard first** | ⌘K finds any tool, ⌘1 to ⌘9 open your favorites, and a global shortcut brings Oxbench forward from any app. |
+| **Two themes** | Warm light paper with a green accent, or near-black with an orange one. |
+
+## Download
+
+Installers for macOS (`.dmg`, Apple Silicon and Intel), Windows (`-setup.exe`) and Linux
+(`.deb`, `.AppImage`) are on the [releases page](https://github.com/zahedul/oxbench/releases).
+To build from source, see [Commands](#commands).
 
 ## The name
 
@@ -9,8 +53,6 @@ A personal, offline developer toolkit written in Rust with [egui](https://github
 - **Ox** is short for *oxide*. Rust is iron oxide, and "ox" is a common nod to Rust in the
   names of Rust projects.
 - **Bench** as in *workbench*: one surface with every everyday developer tool laid out on it.
-
-A Rust-made workbench for developers.
 
 ## Documentation
 
@@ -26,6 +68,38 @@ A Rust-made workbench for developers.
 | Generators | UUID / ULID, Random String, QR Generator, Lorem Ipsum |
 
 Everything runs on this device; no tool makes a network call.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/json-tree-dark.png" alt="JSON Viewer formatting JSON with a collapsible tree"></td>
+    <td width="50%"><img src="docs/images/compare-side-light.png" alt="Text Compare showing two configs side by side with word highlights"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>JSON Viewer</b>: format, validate, query and browse as a tree</td>
+    <td align="center"><b>Text Compare</b>: side by side or inline, down to the word</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/vault-dark.png" alt="The Vault listing logins, API keys, SSH keys and more, with a database open"></td>
+    <td><img src="docs/images/vault-new-ssh-key-light.png" alt="Adding an SSH key to the Vault, with the public key read from the private key"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Vault</b>: logins, keys and secrets, encrypted on your device</td>
+    <td align="center"><b>Vault forms</b>: fields shaped for each type of secret</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/vault-new-wifi-dark.png" alt="Saving a Wi-Fi network with a QR code to join it"></td>
+    <td><img src="docs/images/palette-light.png" alt="The command palette searching every tool"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Wi-Fi</b>: a QR code phones scan to join</td>
+    <td align="center"><b>Command palette</b>: ⌘K to reach any tool</td>
+  </tr>
+</table>
+
+The screenshots are rendered by the app's own UI tests with sample data; see
+[Commands](#commands) to render them yourself.
 
 ## Finding your way
 

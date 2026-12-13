@@ -38,6 +38,7 @@ pub fn show_zone_picker(
         .show_ui(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(filter)
+                    .align(egui::Align2::LEFT_CENTER)
                     .hint_text("Filter zones")
                     .desired_width(f32::INFINITY),
             );

@@ -4,12 +4,15 @@ pub mod backdrop;
 pub mod fonts;
 pub mod glass;
 pub mod icons;
+pub mod layout;
 pub mod motifs;
 pub mod page_art;
 pub mod paint;
 pub mod palette;
 pub mod theme;
 mod visuals;
+
+pub use visuals::paint_edge_fades;
 pub mod window;
 
 use eframe::egui;

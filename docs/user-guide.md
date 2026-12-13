@@ -19,6 +19,11 @@ update check.
 **Sidebar.** Every tool, grouped into Data & network, Security and Generators. Click a group
 title to fold it. Drag the sidebar's right edge to make it wider.
 
+**Small windows.** In a narrow window the sidebar shows only icons; hover one to see its name.
+The Vault folds to fit too: its type list becomes a dropdown, a very narrow window shows the
+item list or one item's details at a time (**‹ All items** goes back), and side-by-side fields
+stack.
+
 **Home.** Shows your favorites and the tools you opened most recently. Click **Home** at the
 top of the sidebar to come back to it.
 
@@ -126,8 +131,8 @@ bcrypt hash. Bcrypt is slow on purpose, so a high cost can take a few seconds.
 OpenSSH or PEM, with an optional comment. Shows the private key, the public key and the SHA256
 fingerprint. Copy each, or download it as a file that only you can read.
 
-**Vault.** Logins, API keys, SSH keys, databases, cloud accounts, `.env` files and secure notes,
-locked with a password only you know. See [below](#the-vault).
+**Vault.** Logins, API keys, SSH keys, databases, cloud accounts, `.env` files, certificates,
+Wi-Fi networks and secure notes, locked with a password only you know. See [below](#the-vault).
 
 **Saved Clips.** Keeps things someone sent you, such as a password, a token or a link, so you
 can find them later. See [below](#saved-clips-and-your-keychain).
@@ -150,23 +155,74 @@ starting with "Lorem ipsum…".
 
 ## The Vault
 
-**First use.** Choose a vault password of at least 10 characters. Oxbench then shows a
-**recovery key**: 24 words. Write them down or keep them in another password manager. They are
-the only way back in if you forget the password; nobody, Oxbench included, can reset it for you.
+**First use.** Creating the vault takes two steps:
+1. **Password.** Choose a master password of at least 4 characters. The meter shows how hard it
+   is to guess, and the checklist suggests how to make it stronger, but a weak password is
+   allowed. Choose whether the vault locks itself (on by default), and tick that you understand
+   there is no reset.
+2. **Recovery key.** Oxbench shows a 24-character key, such as `K7QM-2VXP-9LDA-4HTR-8WNE-C3ZB`.
+   It is the only way back in if you forget the password; nobody, Oxbench included, can reset
+   it for you. Copy it into your password manager or save it as a file, then type its last 4
+   characters to open the vault.
 
-**Items.** Click **+ New item**, pick a type and fill in its fields. Each field can be marked
-secret: secret values stay hidden until you click the eye, and search never looks inside them.
-Add tags (such as `prod` or `staging`) to filter the list. Databases also show a ready-made
-connection string; copying it copies the real password.
+Nothing is saved until you type those 4 characters, so **Back** lets you change the password.
+
+**Items.** Click **+ New item**. Pick a type on the left; the form on the right changes to that
+type's fields, and anything you have already typed is kept. Fields marked *required* must be
+filled before **Save to vault** (or ⌘S / Ctrl+S) works.
+
+- Secret values, such as passwords and keys, stay hidden until you click the eye, and search
+  never looks inside them. **Generate** makes a random 24-character password, and a bar shows how
+  strong the password is.
+- **Environment** marks an item Dev, Staging or Prod. Click the chosen one again to clear it.
+- **Env files** list their variables as a key/value table. Values stay hidden until you click
+  the eye; **Import .env** reads a file (a key already there takes the file's value),
+  **Add variable** adds a row, and **Copy as .env** copies them all in the chosen **Format**.
+- **API keys** have a service, key type, base URL, expiry date and scopes. **Paste** in the key
+  box fills it from the clipboard. Type a scope and press Enter, a comma or a space.
+- **SSH keys** keep the private key hidden except its first and last lines; click it or the eye
+  to see and edit it, or **Import file** to load one. An OpenSSH private key fills in its key
+  type and public key by itself, even when it has a passphrase.
+- **Cloud accounts** keep the provider, account ID, region, console URL, IAM user, a password
+  and an access key pair; only the account ID and secret access key are required.
+- **Wi-Fi networks** show a QR code beside the fields as you type; a phone that scans it joins
+  the network. They have no environment.
+- **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
+  italic or code, or turns the selected lines into a bulleted or numbered list.
+- Databases show a connection string built from the fields, with the password masked. Copying it
+  copies the real password.
+- **Notes** take Markdown, and the item's page shows them formatted. Links open in your browser.
+- **Tags** filter the list. Type a tag and press Enter, a comma or a space.
+- **Custom fields** hold anything the type has no field for. Click **Add field** and choose
+  Text, Secret, URL, Email, Date or Note, name it, fill it in and press Enter (Esc drops a new
+  one). Saved fields fold into chips next to the heading; click one to edit it, and Enter
+  folds it back. Drag the dots on the left to reorder. Two fields can't share a name: the
+  second is flagged until you rename it. A revealed secret hides itself again after 10 seconds.
+
+After you save, the item opens with a **New** badge, and a message at the bottom offers **Undo**
+for a few seconds, which puts the item back as it was (or removes it, if it was new).
+
+**Settings.** The gear next to **Lock now** opens the vault's settings:
+
+- **Change master password** asks for the current password, then the new one twice. Your items
+  are re-encrypted with the new password; your recovery key keeps working unless you also tick
+  **Also create a new recovery key**.
+- **Auto-lock** turns locking after 5 minutes (and when the window loses focus) on or off.
+- **Recovery key** makes a new key after asking for your password. The new key is shown once and
+  only replaces the old one after you type back its last 4 characters; **Cancel** keeps the old
+  password and key.
+- **Backup and export** saves a copy of the vault file, still encrypted. It opens with the
+  password and recovery key the vault had when you exported it.
 
 **Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
 unless you have copied something else by then.
 
-**Locking.** Click **Lock now** or press ⌘L. The vault also locks itself after 5 minutes without
-use. While it's locked, nothing in it can be read, even by Oxbench.
+**Locking.** Click **Lock now** or press ⌘L. With auto-lock on, the vault also locks after 5
+minutes without use and as soon as you switch to another app. While it's locked, nothing in it
+can be read, even by Oxbench.
 
-**Forgot the password?** On the lock screen click **Use the recovery key**, type the 24 words in
-any case and choose a new password.
+**Forgot the password?** On the lock screen click **Use recovery key**, type the 24-character key
+(any case, with or without dashes) and choose a new password.
 
 **How it's kept.** The vault is one file, `vault.oxv`, encrypted with AES-256-GCM. The key comes
 from your password through Argon2id (64 MiB, 3 passes), so guessing passwords is slow. Your

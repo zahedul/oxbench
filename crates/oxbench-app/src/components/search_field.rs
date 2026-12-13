@@ -26,6 +26,7 @@ pub fn show_search_field(
                 );
                 ui.add(
                     egui::TextEdit::singleline(text)
+                        .align(egui::Align2::LEFT_CENTER)
                         .frame(egui::Frame::NONE)
                         .hint_text(hint.to_owned())
                         .font(egui::FontId::proportional(font_size))

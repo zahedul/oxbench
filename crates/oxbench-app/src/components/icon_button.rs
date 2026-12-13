@@ -4,11 +4,14 @@ use crate::style::fonts::icon_font;
 use crate::style::icons::icon_text;
 use crate::style::palette::Palette;
 
-const SIZE: f32 = 28.0;
+pub const ICON_BUTTON_SIZE: f32 = 28.0;
 
 /// A square, frameless icon button. `label` is the tooltip and the accessible name.
 pub fn show_icon_button(ui: &mut egui::Ui, icon: &str, label: &str) -> egui::Response {
-    let (_, response) = ui.allocate_exact_size(egui::vec2(SIZE, SIZE), Sense::click());
+    let (_, response) = ui.allocate_exact_size(
+        egui::vec2(ICON_BUTTON_SIZE, ICON_BUTTON_SIZE),
+        Sense::click(),
+    );
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     paint_icon_button(ui, &response, icon, false);
     response

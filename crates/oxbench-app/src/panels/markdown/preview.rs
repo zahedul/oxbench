@@ -121,6 +121,28 @@ pub fn show_preview(
     }
 }
 
+/// Short Markdown, such as a vault item's notes, drawn straight into `ui` with no scrolling,
+/// scrollbar or page margins. Returns a link the user clicked.
+pub fn show_inline_markdown(
+    ui: &mut egui::Ui,
+    blocks: &[Block],
+    state: &mut PreviewState,
+) -> Option<String> {
+    let mut renderer = Renderer {
+        palette: Palette::of(ui),
+        highlights: &mut state.highlights,
+        pending_anchor: None,
+        heading_tops: Vec::new(),
+        clicked_link: None,
+        quote_depth: 0,
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        renderer.show_blocks(ui, blocks, BLOCK_GAP);
+    });
+    renderer.clicked_link
+}
+
 /// The page's padding, wider on the right where the scrollbar sits.
 fn page_margin() -> egui::Margin {
     egui::Margin {

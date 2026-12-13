@@ -269,6 +269,7 @@ impl IdGenerator {
                 .add_sized(
                     [ui.available_width(), FIELD_HEIGHT],
                     egui::TextEdit::singleline(&mut self.inspect_input)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id_salt("id_inspect")
                         .font(egui::TextStyle::Monospace)
                         .hint_text("A UUID or ULID; empty shows the first one above")
@@ -375,6 +376,7 @@ fn show_text_field(ui: &mut egui::Ui, label: &str, text: &mut String, hint: &str
         .add_sized(
             [ui.available_width(), FIELD_HEIGHT],
             egui::TextEdit::singleline(text)
+                .align(egui::Align2::LEFT_CENTER)
                 .id_salt(label)
                 .font(egui::TextStyle::Monospace)
                 .hint_text(hint)

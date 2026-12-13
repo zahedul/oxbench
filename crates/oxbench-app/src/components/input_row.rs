@@ -30,7 +30,8 @@ pub fn show_input_row<R>(
     .inner
 }
 
-/// A password input with a button that shows or hides what was typed.
+/// A password input with the show/hide eye inside its box, drawn with the same fill, border and
+/// focus ring as a plain text input.
 pub fn show_secret_field(
     ui: &mut egui::Ui,
     id_salt: &str,
@@ -38,19 +39,56 @@ pub fn show_secret_field(
     hint: &str,
     is_revealed: &mut bool,
 ) -> egui::Response {
-    let input = egui::TextEdit::singleline(text)
-        .id_salt(id_salt)
-        .font(egui::TextStyle::Monospace)
-        .hint_text(hint)
-        .password(!*is_revealed);
-    let (response, is_toggled) = show_input_row(ui, input, |ui| {
-        let (icon, label) = if *is_revealed {
-            (icons::EYE_SLASH, "Hide password")
-        } else {
-            (icons::EYE, "Show password")
-        };
-        show_icon_button(ui, icon, label).clicked()
-    });
+    let id = ui.make_persistent_id(id_salt);
+    let visuals = ui.visuals().clone();
+    let has_focus = ui.memory(|memory| memory.has_focus(id));
+    let stroke = if has_focus {
+        visuals.selection.stroke
+    } else {
+        visuals.widgets.inactive.bg_stroke
+    };
+    let height = ui.spacing().interact_size.y;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the padding is a few points"
+    )]
+    let text_inset = ui.spacing().button_padding.x as i8;
+    let (response, is_toggled) = egui::Frame::new()
+        .fill(visuals.text_edit_bg_color())
+        .stroke(stroke)
+        .corner_radius(visuals.widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin {
+            left: 0,
+            right: 4,
+            top: 0,
+            bottom: 0,
+        })
+        .show(ui, |ui| {
+            show_input_row(
+                ui,
+                egui::TextEdit::singleline(text)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .id(id)
+                    // A frameless input takes its margin from the frame, not `margin`.
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                        left: text_inset,
+                        ..egui::Margin::ZERO
+                    }))
+                    .font(egui::TextStyle::Monospace)
+                    .hint_text(hint)
+                    .password(!*is_revealed)
+                    .min_size(egui::vec2(0.0, height)),
+                |ui| {
+                    let (icon, label) = if *is_revealed {
+                        (icons::EYE_SLASH, "Hide password")
+                    } else {
+                        (icons::EYE, "Show password")
+                    };
+                    show_icon_button(ui, icon, label).clicked()
+                },
+            )
+        })
+        .inner;
     if is_toggled {
         *is_revealed = !*is_revealed;
     }

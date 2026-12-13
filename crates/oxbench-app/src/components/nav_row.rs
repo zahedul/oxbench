@@ -80,6 +80,58 @@ pub fn show_nav_row(ui: &mut egui::Ui, item: NavItem<'_>) -> egui::Response {
     response
 }
 
+/// The icon-only sidebar's row: the glyph tile alone, centred, with the name on hover. Its
+/// accessible name is the same as the full row's.
+pub fn show_nav_icon(ui: &mut egui::Ui, item: NavItem<'_>) -> egui::Response {
+    let palette = Palette::of(ui);
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ROW_HEIGHT + 4.0),
+        Sense::click(),
+    );
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, item.is_active, item.label));
+    if ui.is_rect_visible(rect) {
+        let fill = if item.is_active {
+            palette.accent_soft
+        } else if response.hovered() {
+            palette.hover_tint
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rect, ROW_RADIUS, fill);
+        let side = TileSize::Small.side();
+        let tile = egui::Rect::from_center_size(rect.center(), egui::vec2(side, side));
+        let tone = if item.is_active {
+            TileTone::Solid
+        } else {
+            TileTone::Quiet
+        };
+        paint_glyph_tile(
+            ui.painter(),
+            tile,
+            item.glyph,
+            TileSize::Small,
+            tone,
+            &palette,
+        );
+    }
+    let hover = match item.hint {
+        Some(hint) => format!("{}  {hint}", item.label),
+        None => item.label.to_owned(),
+    };
+    response.on_hover_text(hover)
+}
+
+/// The icon-only sidebar's stand-in for a group label: a short rule between groups.
+pub fn show_group_rule(ui: &mut egui::Ui) {
+    let palette = Palette::of(ui);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 13.0), Sense::hover());
+    ui.painter().hline(
+        rect.shrink2(egui::vec2(10.0, 0.0)).x_range(),
+        rect.center().y,
+        egui::Stroke::new(1.0, palette.sidebar_border),
+    );
+}
+
 /// A plain group label, for groups that do not fold.
 pub fn show_group_label(ui: &mut egui::Ui, title: &str) {
     let (rect, _) = ui.allocate_exact_size(

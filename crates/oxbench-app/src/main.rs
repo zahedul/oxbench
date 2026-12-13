@@ -14,6 +14,8 @@ mod backend;
 mod components;
 mod panels;
 mod style;
+#[cfg(test)]
+mod test_support;
 
 use app::OxbenchApp;
 

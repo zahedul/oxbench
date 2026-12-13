@@ -32,7 +32,8 @@ use crate::components::view_tabs::show_view_tabs;
 use crate::panels::tool::Tool;
 use crate::style::fonts::{Weight, mono_font, text_font};
 use crate::style::palette::Palette;
-use preview::{PreviewState, show_preview};
+use preview::show_preview;
+pub use preview::{PreviewState, show_inline_markdown};
 
 const SAMPLE_MARKDOWN: &str = r#"# Release checklist
 

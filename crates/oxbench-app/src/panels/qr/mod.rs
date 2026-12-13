@@ -224,6 +224,7 @@ impl QrGenerator {
             show_custom_row(ui, "Network", |ui, label_id| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.wifi.ssid)
+                        .align(egui::Align2::LEFT_CENTER)
                         .id_salt("qr_wifi_ssid")
                         .hint_text("Network name (SSID)")
                         .desired_width(f32::INFINITY),

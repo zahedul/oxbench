@@ -6,10 +6,11 @@ use crate::backend::update_check::CURRENT_VERSION;
 use crate::backend::workspace::{SidebarSection, Workspace};
 use crate::components::logo::show_logo;
 use crate::components::nav_row::{
-    NavItem, show_collapsible_section, show_group_label, show_nav_row,
+    NavItem, show_collapsible_section, show_group_label, show_group_rule, show_nav_icon,
+    show_nav_row,
 };
 use crate::components::pill::paint_dot;
-use crate::components::search_button::show_search_button;
+use crate::components::search_button::{show_search_button, show_search_icon_button};
 use crate::panels::registry::{Category, ToolMeta, list_tools_in};
 use crate::style::fonts::{Weight, grotesk_family, mono_font, text_family};
 use crate::style::palette::Palette;
@@ -21,45 +22,70 @@ const LOGO_SIZE: f32 = 32.0;
 /// Room under the traffic-light buttons before the brand row.
 const BELOW_TITLEBAR: f32 = 10.0;
 
+/// How much the sidebar shows: names and group labels, or icons only in a narrow window.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SidebarMode {
+    Full,
+    Compact,
+}
+
 pub fn show_sidebar(
     ui: &mut egui::Ui,
     workspace: &Workspace,
     palette_shortcut: &str,
+    mode: SidebarMode,
     actions: &mut Vec<AppAction>,
 ) {
     show_titlebar_space(ui);
-    show_brand(ui);
-    ui.add_space(12.0);
-    let search_placeholder = if Palette::of(ui).is_dark {
-        "Search"
+    let is_searching = if mode == SidebarMode::Compact {
+        show_compact_brand(ui);
+        ui.add_space(12.0);
+        show_search_icon_button(ui, palette_shortcut).clicked()
     } else {
-        "Search tools"
+        show_brand(ui);
+        ui.add_space(12.0);
+        let search_placeholder = if Palette::of(ui).is_dark {
+            "Search"
+        } else {
+            "Search tools"
+        };
+        show_search_button(ui, search_placeholder, palette_shortcut).clicked()
     };
-    if show_search_button(ui, search_placeholder, palette_shortcut).clicked() {
+    if is_searching {
         actions.push(AppAction::OpenPalette);
     }
     ui.add_space(4.0);
     egui::Panel::bottom("privacy_footer")
         .show_separator_line(false)
         .frame(egui::Frame::default())
-        .show(ui, show_privacy_footer);
+        .show(ui, |ui| {
+            if mode == SidebarMode::Compact {
+                show_compact_privacy_footer(ui);
+            } else {
+                show_privacy_footer(ui);
+            }
+        });
+    // The bar floats over the sidebar's own right padding, so the rows keep their full width.
+    ui.spacing_mut().scroll.floating_allocated_width = 0.0;
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            show_group_label(ui, "Workspace");
+            if mode == SidebarMode::Full {
+                show_group_label(ui, "Workspace");
+            }
             let home = NavItem {
                 glyph: HOME_GLYPH,
                 label: "Home",
                 is_active: workspace.active_tool.is_none(),
                 hint: None,
             };
-            if show_nav_row(ui, home).clicked() {
+            if show_nav_item(ui, home, mode).clicked() {
                 actions.push(AppAction::ShowHome);
             }
-            show_favorites(ui, workspace, actions);
+            show_favorites(ui, workspace, mode, actions);
             for category in Category::ALL {
-                show_category(ui, workspace, category, actions);
+                show_category(ui, workspace, category, mode, actions);
             }
             ui.add_space(8.0);
         });
@@ -103,6 +129,36 @@ fn show_brand(ui: &mut egui::Ui) {
     });
 }
 
+fn show_nav_item(ui: &mut egui::Ui, item: NavItem<'_>, mode: SidebarMode) -> egui::Response {
+    match mode {
+        SidebarMode::Full => show_nav_row(ui, item),
+        SidebarMode::Compact => show_nav_icon(ui, item),
+    }
+}
+
+/// The logo alone, centred, for the icon-only sidebar.
+fn show_compact_brand(ui: &mut egui::Ui) {
+    ui.vertical_centered(|ui| {
+        show_logo(ui, LOGO_SIZE, false).on_hover_text(format!("{APP_NAME} v{CURRENT_VERSION}"));
+    });
+}
+
+/// The privacy note's dot alone, with the note on hover.
+fn show_compact_privacy_footer(ui: &mut egui::Ui) {
+    let palette = Palette::of(ui);
+    ui.add_space(10.0);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+    paint_dot(
+        ui.painter(),
+        rect.center(),
+        palette.success,
+        palette.is_dark,
+    );
+    response.on_hover_text(PRIVACY_NOTE);
+    ui.add_space(12.0);
+}
+
 /// A quiet reminder that the tools work on this machine alone.
 fn show_privacy_footer(ui: &mut egui::Ui) {
     let palette = Palette::of(ui);
@@ -133,18 +189,24 @@ fn show_category(
     ui: &mut egui::Ui,
     workspace: &Workspace,
     category: Category,
+    mode: SidebarMode,
     actions: &mut Vec<AppAction>,
 ) {
     let section = SidebarSection::Category(category);
-    if !show_section(ui, workspace, section, category.label(), actions) {
+    if !show_section(ui, workspace, section, category.label(), mode, actions) {
         return;
     }
     for tool in list_tools_in(category) {
-        show_tool_row(ui, workspace, tool, None, actions);
+        show_tool_row(ui, workspace, tool, None, mode, actions);
     }
 }
 
-fn show_favorites(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<AppAction>) {
+fn show_favorites(
+    ui: &mut egui::Ui,
+    workspace: &Workspace,
+    mode: SidebarMode,
+    actions: &mut Vec<AppAction>,
+) {
     if workspace.favorites.is_empty() {
         return;
     }
@@ -153,6 +215,7 @@ fn show_favorites(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<Ap
         workspace,
         SidebarSection::Favorites,
         "Favorites",
+        mode,
         actions,
     ) {
         return;
@@ -161,18 +224,24 @@ fn show_favorites(ui: &mut egui::Ui, workspace: &Workspace, actions: &mut Vec<Ap
         let shortcut = ui
             .ctx()
             .format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key));
-        show_tool_row(ui, workspace, id.meta(), Some(&shortcut), actions);
+        show_tool_row(ui, workspace, id.meta(), Some(&shortcut), mode, actions);
     }
 }
 
-/// Shows a foldable section title. Returns whether the section is open.
+/// Shows a foldable section title. Returns whether the section is open. The icon-only
+/// sidebar has no titles to fold by, so it shows a rule and every section open.
 fn show_section(
     ui: &mut egui::Ui,
     workspace: &Workspace,
     section: SidebarSection,
     title: &str,
+    mode: SidebarMode,
     actions: &mut Vec<AppAction>,
 ) -> bool {
+    if mode == SidebarMode::Compact {
+        show_group_rule(ui);
+        return true;
+    }
     let is_collapsed = workspace.is_collapsed(section);
     if show_collapsible_section(ui, title, is_collapsed).clicked() {
         actions.push(AppAction::ToggleSection(section));
@@ -185,6 +254,7 @@ fn show_tool_row(
     workspace: &Workspace,
     tool: ToolMeta,
     shortcut: Option<&str>,
+    mode: SidebarMode,
     actions: &mut Vec<AppAction>,
 ) {
     let item = NavItem {
@@ -193,7 +263,7 @@ fn show_tool_row(
         is_active: workspace.active_tool == Some(tool.id),
         hint: shortcut,
     };
-    let response = show_nav_row(ui, item);
+    let response = show_nav_item(ui, item, mode);
     if response.clicked() {
         actions.push(AppAction::OpenTool(tool.id));
     }
