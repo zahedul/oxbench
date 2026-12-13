@@ -150,9 +150,10 @@ starting with "Lorem ipsum…".
 
 ## The Vault
 
-**First use.** Choose a vault password of at least 10 characters. Oxbench then shows a
-**recovery key**: 24 words. Write them down or keep them in another password manager. They are
-the only way back in if you forget the password; nobody, Oxbench included, can reset it for you.
+**First use.** Choose a vault password of at least 4 characters; the strength meter shows how
+hard it is to guess. Oxbench then shows a **recovery key**: 24 words. Write them down or keep
+them in another password manager. They are the only way back in if you forget the password;
+nobody, Oxbench included, can reset it for you.
 
 **Items.** Click **+ New item**, pick a type and fill in its fields. Each field can be marked
 secret: secret values stay hidden until you click the eye, and search never looks inside them.

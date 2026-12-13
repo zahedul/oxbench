@@ -73,7 +73,7 @@ pub fn show_setup(
             ui,
             "vault_new_password",
             &mut form.password,
-            "At least 10 characters",
+            "At least 4 characters",
             &mut form.is_revealed,
         )
         .labelled_by(label);
@@ -255,9 +255,12 @@ pub fn show_reset(
 }
 
 /// Why `password` can't be used yet, if it can't.
+/// Short passwords are allowed on purpose; the strength meter shows how weak one is.
+const MIN_PASSWORD_CHARS: usize = 4;
+
 fn password_problem(password: &str, confirmation: &str) -> Option<&'static str> {
-    if password.chars().count() < 10 {
-        return Some("Use at least 10 characters.");
+    if password.chars().count() < MIN_PASSWORD_CHARS {
+        return Some("Use at least 4 characters.");
     }
     if password != confirmation {
         return Some("The two passwords don't match.");
@@ -420,4 +423,19 @@ fn show_recovery_words(ui: &mut egui::Ui, key: &RecoveryKey) {
                     }
                 });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::password_problem;
+
+    #[test]
+    fn four_characters_is_enough_when_both_match() {
+        assert_eq!(
+            password_problem("abc", "abc"),
+            Some("Use at least 4 characters.")
+        );
+        assert_eq!(password_problem("abcd", "abcd"), None);
+        assert!(password_problem("abcd", "abce").is_some());
+    }
 }
