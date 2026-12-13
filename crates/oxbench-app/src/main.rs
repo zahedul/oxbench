@@ -1,5 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// Embeds a file from the repository's `assets/` folder, named relative to that folder, such as
+/// `asset_bytes!("icons/32x32.png")`. The path starts from this crate's own folder, so it stays
+/// right wherever the calling file sits. Declared before the modules so they can all use it.
+macro_rules! asset_bytes {
+    ($path:literal) => {
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/", $path))
+    };
+}
+
 mod app;
 mod backend;
 mod components;
@@ -9,7 +18,7 @@ mod style;
 use app::OxbenchApp;
 
 pub const APP_NAME: &str = "Oxbench";
-const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/256x256.png");
+const WINDOW_ICON_PNG: &[u8] = asset_bytes!("icons/256x256.png");
 
 fn main() -> eframe::Result {
     let mut viewport = eframe::egui::ViewportBuilder::default()

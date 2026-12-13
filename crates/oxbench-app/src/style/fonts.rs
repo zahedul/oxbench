@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily, FontId};
 
-const INTER_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/Inter.ttf");
-const SPACE_GROTESK_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/SpaceGrotesk.ttf");
-const JETBRAINS_MONO_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/JetBrainsMono.ttf");
-const PHOSPHOR_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/Phosphor.ttf");
+const INTER_BYTES: &[u8] = asset_bytes!("fonts/Inter.ttf");
+const SPACE_GROTESK_BYTES: &[u8] = asset_bytes!("fonts/SpaceGrotesk.ttf");
+const JETBRAINS_MONO_BYTES: &[u8] = asset_bytes!("fonts/JetBrainsMono.ttf");
+const PHOSPHOR_BYTES: &[u8] = asset_bytes!("fonts/Phosphor.ttf");
 
 /// Phosphor gets its own family: it also maps a-z (for ligatures) and Inter has glyphs in the
 /// private-use range, so mixing them in one family shows the wrong glyphs.
