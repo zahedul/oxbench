@@ -228,6 +228,9 @@ pub struct Entry {
     /// Days between reminders to change the secret; `None` for never.
     #[serde(default = "default_rotation_days")]
     pub rotation_days: Option<u32>,
+    /// Starred items are listed first and have their own filter.
+    #[serde(default)]
+    pub is_favorite: bool,
 }
 
 pub const DEFAULT_ROTATION_DAYS: u32 = 90;
@@ -261,6 +264,7 @@ impl Entry {
             updated_at: now,
             last_used_at: now,
             rotation_days: kind.is_rotated().then_some(DEFAULT_ROTATION_DAYS),
+            is_favorite: false,
         }
     }
 
@@ -302,6 +306,23 @@ impl Entry {
             (false, false) => format!("{user}:{secret}@"),
         };
         Some(format!("{engine}://{credentials}{host}{port}{database}"))
+    }
+
+    /// `ssh deploy@bastion.example.com -p 2222` for an SSH key with a host. Port 22 is SSH's
+    /// own, so it is left out.
+    pub fn ssh_command(&self) -> Option<String> {
+        if self.kind != EntryKind::SshKey {
+            return None;
+        }
+        let host = self.field("Host")?;
+        let target = match self.field("User") {
+            Some(user) => format!("{user}@{host}"),
+            None => host.to_owned(),
+        };
+        match self.field("Port") {
+            Some(port) if port != "22" => Some(format!("ssh {target} -p {port}")),
+            _ => Some(format!("ssh {target}")),
+        }
     }
 
     pub fn field(&self, label: &str) -> Option<&str> {
@@ -398,14 +419,25 @@ pub struct VaultContents {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VaultSettings {
-    /// Lock after a few idle minutes, and as soon as the window loses focus.
+    /// Lock after `auto_lock_minutes` idle, and as soon as the window loses focus.
     pub should_auto_lock: bool,
+    /// Vaults made before the time could be chosen locked after 5 minutes.
+    #[serde(default = "default_auto_lock_minutes")]
+    pub auto_lock_minutes: u32,
+}
+
+/// The idle times the settings offer, in minutes.
+pub const AUTO_LOCK_CHOICES: [u32; 5] = [1, 5, 15, 30, 60];
+
+const fn default_auto_lock_minutes() -> u32 {
+    5
 }
 
 impl Default for VaultSettings {
     fn default() -> Self {
         Self {
             should_auto_lock: true,
+            auto_lock_minutes: default_auto_lock_minutes(),
         }
     }
 }
@@ -441,7 +473,15 @@ impl VaultContents {
         tags
     }
 
-    /// Entries of `kind` (or all) with `tag` (or any) matching `query`, most recently used first.
+    pub fn favorite_count(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| entry.is_favorite)
+            .count()
+    }
+
+    /// Entries of `kind` (or all) with `tag` (or any) matching `query`: favorites first, then
+    /// the most recently used.
     pub fn list(&self, kind: Option<EntryKind>, tag: Option<&str>, query: &str) -> Vec<&Entry> {
         let mut listed: Vec<&Entry> = self
             .entries
@@ -451,8 +491,9 @@ impl VaultContents {
             .filter(|entry| entry.matches(query))
             .collect();
         listed.sort_by(|a, b| {
-            b.last_used_at
-                .cmp(&a.last_used_at)
+            b.is_favorite
+                .cmp(&a.is_favorite)
+                .then(b.last_used_at.cmp(&a.last_used_at))
                 .then(a.name.cmp(&b.name))
         });
         listed
@@ -572,6 +613,72 @@ mod tests {
         };
         let json = contents.to_json().unwrap();
         assert_eq!(VaultContents::from_json(&json).unwrap(), contents);
+    }
+
+    #[test]
+    fn ssh_commands_leave_out_the_default_port() {
+        let mut key = Entry::new("k".to_owned(), EntryKind::SshKey, "Bastion".to_owned(), 0);
+        assert_eq!(key.ssh_command(), None, "no host, no command");
+        let set = |key: &mut Entry, label: &str, value: &str| {
+            let field = key.fields.iter_mut().find(|field| field.label == label);
+            value.clone_into(&mut field.unwrap().value);
+        };
+        set(&mut key, "Host", "bastion.example.com");
+        assert_eq!(
+            key.ssh_command().as_deref(),
+            Some("ssh bastion.example.com")
+        );
+        set(&mut key, "User", "deploy");
+        set(&mut key, "Port", "22");
+        assert_eq!(
+            key.ssh_command().as_deref(),
+            Some("ssh deploy@bastion.example.com")
+        );
+        set(&mut key, "Port", "2222");
+        assert_eq!(
+            key.ssh_command().as_deref(),
+            Some("ssh deploy@bastion.example.com -p 2222")
+        );
+        assert_eq!(database().ssh_command(), None);
+    }
+
+    #[test]
+    fn favorites_are_listed_first_and_older_items_are_not_favorites() {
+        let mut older = database();
+        older.last_used_at = 10;
+        let mut starred = Entry::new("s".to_owned(), EntryKind::Login, "Starred".to_owned(), 0);
+        starred.is_favorite = true;
+        let contents = VaultContents {
+            entries: vec![older.clone(), starred],
+            ..VaultContents::default()
+        };
+        let names: Vec<&str> = contents
+            .list(None, None, "")
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(names, ["Starred", older.name.as_str()]);
+        assert_eq!(contents.favorite_count(), 1);
+
+        let mut json = serde_json::to_value(&older).unwrap();
+        json.as_object_mut().unwrap().remove("is_favorite");
+        let read: Entry = serde_json::from_value(json).unwrap();
+        assert!(!read.is_favorite);
+    }
+
+    #[test]
+    fn vaults_saved_before_the_auto_lock_time_keep_five_minutes() {
+        let older: VaultSettings = serde_json::from_str(r#"{"should_auto_lock":true}"#).unwrap();
+        assert_eq!(older.auto_lock_minutes, 5);
+        let chosen = VaultSettings {
+            auto_lock_minutes: 15,
+            ..VaultSettings::default()
+        };
+        let json = serde_json::to_string(&chosen).unwrap();
+        assert_eq!(
+            serde_json::from_str::<VaultSettings>(&json).unwrap(),
+            chosen
+        );
     }
 
     #[test]

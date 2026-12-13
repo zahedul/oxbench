@@ -176,7 +176,9 @@ refused, so a bad key can never overwrite good data. Never log clip contents.
   memory is allocated.
 - `recovery.rs`: the recovery key is 24 characters from a 32-symbol alphabet without 0, 1, I
   or O (120 bits), shown in six groups of four.
-- `entries.rs` also holds `VaultSettings` (auto-lock on or off), kept inside the encrypted file.
+- `entries.rs` also holds `VaultSettings` (auto-lock on or off, and after how many minutes),
+  kept inside the encrypted file. New settings and entry flags such as `is_favorite` take a
+  `#[serde(default)]`, so vaults saved before them still open.
 - `store.rs`: writes `vault.oxv.tmp` owner-only, keeps the old file as `vault.oxv.bak`, then
   renames the new file into place.
 - `entries.rs`: item types, fields, search (secret values are never searched) and reuse counts.
@@ -190,7 +192,12 @@ refused, so a bad key can never overwrite good data. Never log clip contents.
   so no passphrase is needed.
 
 Key derivation runs on a `JobSlot`, so unlocking never blocks the UI. Keys and decrypted
-contents are zeroized when dropped. Never log item contents. Tests use a tiny Argon2 cost and a
+contents are zeroized when dropped. Never log item contents.
+
+**Memory limit.** egui keeps the text of a `TextEdit` in its own buffers, and its galley
+caches keep laid-out text, so a typed password can stay in memory after the vault locks until
+that memory is reused. Zeroizing the vault's own data doesn't reach those copies. The user
+guide states this limit; don't promise more in the UI. Tests use a tiny Argon2 cost and a
 temporary folder (`vault_folder()` never returns the real data folder under `cfg(test)`).
 
 ## Testing

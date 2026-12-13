@@ -12,7 +12,7 @@ use super::setup_wizard::{
 };
 use crate::backend::password::check_strength;
 use crate::backend::save_file::SaveOutcome;
-use crate::backend::vault::entries::VaultSettings;
+use crate::backend::vault::entries::{AUTO_LOCK_CHOICES, VaultSettings};
 use crate::backend::vault::recovery::RecoveryKey;
 use crate::backend::vault::sealed::UnlockedVault;
 use crate::components::card::card_frame;
@@ -136,6 +136,7 @@ pub enum SettingsAction {
     SavedKeyFile(SaveOutcome),
     ExportBackup,
     SetAutoLock(bool),
+    SetAutoLockMinutes(u32),
 }
 
 pub fn show_settings(
@@ -679,7 +680,7 @@ fn show_auto_lock(
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(
-                            egui::RichText::new("Auto-lock after 5 minutes")
+                            egui::RichText::new("Lock when you step away")
                                 .font(text_font(14.0, Weight::Semibold))
                                 .color(palette.text_strong),
                         );
@@ -696,9 +697,44 @@ fn show_auto_lock(
                     }
                 },
             );
+            if settings.should_auto_lock {
+                ui.add_space(12.0);
+                if let Some(minutes) = show_auto_lock_time(ui, settings.auto_lock_minutes) {
+                    action = Some(SettingsAction::SetAutoLockMinutes(minutes));
+                }
+            }
         });
     show_progress_or_notice(ui, false, "", notice);
     action
+}
+
+/// "After [5 minutes] without use", as a dropdown of the offered times. Returns a new choice.
+fn show_auto_lock_time(ui: &mut egui::Ui, minutes: u32) -> Option<u32> {
+    let palette = Palette::of(ui);
+    let mut chosen = minutes;
+    ui.horizontal(|ui| {
+        let label = ui.label(small_text("After", palette.text_weak)).id;
+        egui::ComboBox::from_id_salt("vault_auto_lock_minutes")
+            .selected_text(minutes_text(minutes))
+            .width(160.0)
+            .show_ui(ui, |ui| {
+                for choice in AUTO_LOCK_CHOICES {
+                    ui.selectable_value(&mut chosen, choice, minutes_text(choice));
+                }
+            })
+            .response
+            .labelled_by(label);
+        ui.label(small_text("without use", palette.text_weak));
+    });
+    (chosen != minutes).then_some(chosen)
+}
+
+pub(super) fn minutes_text(minutes: u32) -> String {
+    match minutes {
+        1 => "1 minute".to_owned(),
+        60 => "1 hour".to_owned(),
+        _ => format!("{minutes} minutes"),
+    }
 }
 
 #[cfg(test)]

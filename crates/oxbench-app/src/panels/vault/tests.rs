@@ -31,7 +31,7 @@ fn temp_folder(name: &str) -> PathBuf {
 }
 
 fn open_vault_tool(folder: &Path, idle_limit: Duration) -> Harness<'static, VaultTool> {
-    let tool = VaultTool::new(VaultStore::in_folder(folder), TEST_COST, idle_limit);
+    let tool = VaultTool::new(VaultStore::in_folder(folder), TEST_COST, Some(idle_limit));
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1100.0, 1100.0))
         .with_context_setup(install_style)
@@ -240,6 +240,51 @@ fn the_recovery_key_resets_a_forgotten_password() {
 }
 
 #[test]
+fn starred_items_come_first_have_a_filter_and_stay_starred() {
+    let folder = temp_folder("favorites");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    add_login(&mut harness, "Bank", "me", &plain_password());
+    add_login(&mut harness, "Mail", "me", &plain_password());
+    assert!(harness.query_by_label("Favorites").is_none());
+    harness.get_by_role_and_label(Role::Button, "Bank").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Add item to favorites")
+        .click();
+    harness.run();
+    harness.get_by_label_contains("Added to favorites");
+    harness.get_by_label("Favorites").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Bank")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Mail")
+            .is_none(),
+        "the Favorites filter lists only starred items"
+    );
+
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::L);
+    harness.run();
+    type_into(&mut harness, "Master password", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut harness, is_unlocked);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Remove item from favorites")
+        .click();
+    harness.run();
+    harness.get_by_label_contains("Removed from favorites");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_damaged_vault_is_reported_and_left_alone() {
     let folder = temp_folder("damaged");
     std::fs::create_dir_all(&folder).unwrap();
@@ -386,6 +431,15 @@ fn auto_lock_can_be_switched_from_the_settings() {
         .get_by_role_and_label(Role::MenuItem, "Auto-lock")
         .click();
     harness.run();
+    harness.get_by_label("After").click();
+    harness.run();
+    harness.get_by_label("15 minutes").click();
+    harness.run();
+    assert_eq!(
+        session(&mut harness).contents.settings.auto_lock_minutes,
+        15
+    );
+    harness.get_by_label_contains("locks after 15 minutes without use");
     harness.get_by_label("Lock automatically").click();
     harness.run();
     assert!(!session(&mut harness).contents.settings.should_auto_lock);

@@ -11,7 +11,9 @@ use crate::backend::markdown::document::parse_document;
 use crate::backend::password::check_strength;
 use crate::backend::vault::entries::{Entry, Field, VaultContents};
 use crate::components::glyph_tile::{TileSize, TileTone, show_glyph_tile};
-use crate::components::icon_button::{show_icon_button, show_small_button};
+use crate::components::icon_button::{
+    show_icon_button, show_small_button, show_toggle_icon_button,
+};
 use crate::panels::markdown::{PreviewState, show_inline_markdown};
 use crate::style::fonts::{Weight, mono_font, text_font};
 use crate::style::icons;
@@ -26,6 +28,7 @@ const MASK: &str = "••••••••••••••••";
 
 pub enum DetailAction {
     Edit,
+    ToggleFavorite,
     /// The label of the field copied, such as "Password".
     Copied(String),
 }
@@ -43,14 +46,17 @@ pub fn show_detail(
         .id_salt("vault_detail_scroll")
         .auto_shrink(false)
         .show(ui, |ui| {
-            if show_heading(ui, entry, now) {
-                action = Some(DetailAction::Edit);
+            if let Some(heading_action) = show_heading(ui, entry, now) {
+                action = Some(heading_action);
             }
             ui.add_space(14.0);
             if let Some(copied) = show_fields(ui, entry, revealed) {
                 action = Some(DetailAction::Copied(copied));
             }
             if let Some(copied) = show_connection_string(ui, entry) {
+                action = Some(DetailAction::Copied(copied));
+            }
+            if let Some(copied) = show_ssh_command(ui, entry) {
                 action = Some(DetailAction::Copied(copied));
             }
             show_fact_cards(ui, entry, contents, now);
@@ -68,10 +74,10 @@ pub fn show_detail(
     action
 }
 
-/// The tile, the type and age, and Edit. Returns true when Edit is clicked.
-fn show_heading(ui: &mut egui::Ui, entry: &Entry, now: i64) -> bool {
+/// The tile, the type and age, the favorite star and Edit.
+fn show_heading(ui: &mut egui::Ui, entry: &Entry, now: i64) -> Option<DetailAction> {
     let palette = Palette::of(ui);
-    let mut is_edit = false;
+    let mut action = None;
     egui::Sides::new().shrink_left().truncate().show(
         ui,
         |ui| {
@@ -99,10 +105,20 @@ fn show_heading(ui: &mut egui::Ui, entry: &Entry, now: i64) -> bool {
             });
         },
         |ui| {
-            is_edit = show_small_button(ui, "Edit", "Edit this item", true).clicked();
+            if show_small_button(ui, "Edit", "Edit this item", true).clicked() {
+                action = Some(DetailAction::Edit);
+            }
+            let label = if entry.is_favorite {
+                "Remove item from favorites"
+            } else {
+                "Add item to favorites"
+            };
+            if show_toggle_icon_button(ui, icons::STAR, label, entry.is_favorite).clicked() {
+                action = Some(DetailAction::ToggleFavorite);
+            }
         },
     );
-    is_edit
+    action
 }
 
 /// Returns the label of a field whose value was copied.
@@ -238,9 +254,29 @@ fn show_value_box(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
 /// `postgres://app_rw:••••@db-prod.internal:5432/orders` for databases; copies the real one.
 fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
     let shown = entry.connection_string(true)?;
-    show_caps_label(ui, "Connection string");
+    if !show_command_box(ui, "Connection string", shown, "Copy connection string") {
+        return None;
+    }
+    let real = entry.connection_string(false)?;
+    copy_secret(ui.ctx(), &real, true);
+    Some("the connection string".to_owned())
+}
+
+/// `ssh deploy@bastion.example.com -p 2222` for SSH keys, ready to paste into a terminal.
+fn show_ssh_command(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
+    let command = entry.ssh_command()?;
+    if !show_command_box(ui, "SSH command", command.clone(), "Copy SSH command") {
+        return None;
+    }
+    copy_secret(ui.ctx(), &command, false);
+    Some("the SSH command".to_owned())
+}
+
+/// A caption over one line of monospace text with a Copy button. Returns true when clicked.
+fn show_command_box(ui: &mut egui::Ui, caption: &str, shown: String, copy_label: &str) -> bool {
+    show_caps_label(ui, caption);
     ui.add_space(4.0);
-    let mut is_copied = false;
+    let mut is_clicked = false;
     show_value_box(ui, |ui| {
         egui::Sides::new().shrink_left().truncate().show(
             ui,
@@ -253,17 +289,12 @@ fn show_connection_string(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
                 );
             },
             |ui| {
-                if show_icon_button(ui, icons::COPY, "Copy connection string").clicked()
-                    && let Some(real) = entry.connection_string(false)
-                {
-                    copy_secret(ui.ctx(), &real, true);
-                    is_copied = true;
-                }
+                is_clicked = show_icon_button(ui, icons::COPY, copy_label).clicked();
             },
         );
     });
     ui.add_space(10.0);
-    is_copied.then(|| "the connection string".to_owned())
+    is_clicked
 }
 
 /// Password strength, for items with a password, and the rotation reminder when one is set.

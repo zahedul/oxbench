@@ -664,6 +664,7 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     }
     harness.run();
     save_render(harness, output_dir, &format!("vault-{theme_name}"));
+    render_starred_ssh_key(harness, output_dir, theme_name);
     render_api_key(harness, output_dir, theme_name);
     render_ssh_key(harness, output_dir, theme_name);
     render_cloud_account(harness, output_dir, theme_name);
@@ -885,6 +886,34 @@ fn render_wifi(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_na
     harness.run();
 }
 
+/// The sample SSH key starred, with the command to connect, then unstarred again so the later
+/// renders keep the usual order.
+fn render_starred_ssh_key(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness
+        .get_by_role_and_label(Role::Button, "Bastion")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Add item to favorites")
+        .click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-ssh-starred-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Remove item from favorites")
+        .click();
+    harness.run();
+}
+
 /// A secure note and an env file, filled in like their designs.
 fn render_note_and_env_file(
     harness: &mut Harness<'_, OxbenchApp>,
@@ -1069,6 +1098,15 @@ fn render_password_change(
         .click();
     harness.run();
     save_render(harness, output_dir, &format!("vault-backup-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::Button, "Auto-lock")
+        .click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-auto-lock-{theme_name}"),
+    );
     harness
         .get_by_role_and_label(Role::Button, "Recovery key")
         .click();

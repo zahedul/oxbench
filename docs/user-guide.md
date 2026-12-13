@@ -190,7 +190,10 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
   italic or code, or turns the selected lines into a bulleted or numbered list.
 - Databases show a connection string built from the fields, with the password masked. Copying it
-  copies the real password.
+  copies the real password. SSH keys show the command to connect, such as
+  `ssh deploy@bastion.example.com -p 2222`, ready to copy into a terminal.
+- **Favorites**: click the star next to **Edit** on an item's page. Starred items are listed
+  first, marked with a star, and **Favorites** in the types list shows only them.
 - **Notes** take Markdown, and the item's page shows them formatted. Links open in your browser.
 - **Tags** filter the list. Type a tag and press Enter, a comma or a space.
 - **Custom fields** hold anything the type has no field for. Click **Add field** and choose
@@ -207,7 +210,9 @@ for a few seconds, which puts the item back as it was (or removes it, if it was 
 - **Change master password** asks for the current password, then the new one twice. Your items
   are re-encrypted with the new password; your recovery key keeps working unless you also tick
   **Also create a new recovery key**.
-- **Auto-lock** turns locking after 5 minutes (and when the window loses focus) on or off.
+- **Auto-lock** turns locking on or off, and sets how long the vault waits without use: 1, 5
+  (the default), 15 or 30 minutes, or an hour. With it on, the vault also locks when the window
+  loses focus.
 - **Recovery key** makes a new key after asking for your password. The new key is shown once and
   only replaces the old one after you type back its last 4 characters; **Cancel** keeps the old
   password and key.
@@ -217,8 +222,8 @@ for a few seconds, which puts the item back as it was (or removes it, if it was 
 **Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
 unless you have copied something else by then.
 
-**Locking.** Click **Lock now** or press ⌘L. With auto-lock on, the vault also locks after 5
-minutes without use and as soon as you switch to another app. While it's locked, nothing in it
+**Locking.** Click **Lock now** or press ⌘L. With auto-lock on, the vault also locks after the
+time you chose (5 minutes unless you changed it) and as soon as you switch to another app. While it's locked, nothing in it
 can be read, even by Oxbench.
 
 **Forgot the password?** On the lock screen click **Use recovery key**, type the 24-character key
@@ -228,6 +233,11 @@ can be read, even by Oxbench.
 from your password through Argon2id (64 MiB, 3 passes), so guessing passwords is slow. Your
 password and recovery key are never stored, and the vault never touches the network or the
 system keychain. Each save keeps the previous file as `vault.oxv.bak`.
+
+**A known limit.** Locking wipes the vault's keys and contents from memory. Text you type into
+a field, though, is held by the window toolkit and may stay in memory until that memory is
+reused. Nothing writes it to disk, but software that can read Oxbench's memory while it runs
+could find it. Lock the vault and quit Oxbench on a computer you don't trust.
 
 ## Saved Clips and your keychain
 
