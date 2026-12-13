@@ -13,7 +13,9 @@ use super::setup_wizard::show_strength_bar;
 use crate::backend::password::{PasswordSpec, check_strength, generate_password};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
 use crate::components::card::card_frame;
-use crate::components::icon_button::{icon_label_button, primary_button, show_icon_button};
+use crate::components::icon_button::{
+    ICON_BUTTON_SIZE, icon_label_button, primary_button, show_icon_button,
+};
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
 use crate::style::layout::{SIDE_LIST_FROM, STACK_FIELDS_BELOW};
@@ -1057,17 +1059,28 @@ fn show_secret_input(
     } else {
         (1.0, palette.border)
     };
+    // The frame and what's inside come to the standard input height, so this box lines up
+    // with the plain inputs beside and above it, and its text starts at the same inset.
+    let inset_y = 3_i8;
+    // The border is drawn outside the margin, so it counts towards the height too.
+    let inner_height = ui.spacing().interact_size.y - 2.0 * (f32::from(inset_y) + 1.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the padding is a small whole number of points"
+    )]
+    let inset_x = ui.spacing().button_padding.x as i8;
     egui::Frame::new()
         .fill(palette.surface)
         .stroke(egui::Stroke::new(stroke_width, stroke_color))
         .corner_radius(9)
         .inner_margin(egui::Margin {
-            left: 12,
-            right: 6,
-            top: 3,
-            bottom: 3,
+            left: inset_x - 1,
+            right: 3,
+            top: inset_y,
+            bottom: inset_y,
         })
         .show(ui, |ui| {
+            ui.spacing_mut().interact_size.y = inner_height;
             let (response, is_generated) = egui::Sides::new().shrink_left().show(
                 ui,
                 |ui| {
@@ -1079,7 +1092,7 @@ fn show_secret_input(
                             .font(egui::TextStyle::Monospace)
                             .password(!is_revealed)
                             .hint_text(hint)
-                            .min_size(egui::vec2(0.0, 34.0))
+                            .min_size(egui::vec2(0.0, inner_height))
                             .align(egui::Align2::LEFT_CENTER)
                             .desired_width(f32::INFINITY),
                     )
@@ -1280,6 +1293,16 @@ fn show_tag_chip(ui: &mut egui::Ui, tag: &str) -> egui::Response {
 }
 
 /// Fields beyond the type's own: added with + Text, + Secret, + URL or + Date.
+/// A row's delete button, centred on an input-height row.
+fn show_row_delete(ui: &mut egui::Ui, caption: &str) -> bool {
+    let row_height = ui.spacing().interact_size.y;
+    ui.vertical(|ui| {
+        ui.add_space((row_height - ICON_BUTTON_SIZE) / 2.0);
+        show_icon_button(ui, icons::TRASH, caption).clicked()
+    })
+    .inner
+}
+
 fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
     let palette = Palette::of(ui);
     ui.horizontal(|ui| {
@@ -1315,7 +1338,7 @@ fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
         ui.add_space(8.0);
         let is_revealed = draft.revealed.contains(&index);
         let mut is_toggled = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             let field = &mut draft.entry.fields[index];
             let label_width = 180.0;
             let label = ui.add(
@@ -1326,41 +1349,45 @@ fn show_custom_fields(ui: &mut egui::Ui, draft: &mut Draft) {
                     .desired_width(label_width),
             );
             let value_width = (ui.available_width() - 44.0).max(80.0);
-            ui.allocate_ui(egui::vec2(value_width, 40.0), |ui| {
-                ui.set_width(value_width);
-                if field.is_secret {
-                    show_secret_input(
-                        ui,
-                        ("vault_item_field", index),
-                        &mut field.value,
-                        is_revealed,
-                        false,
-                        "Secret value",
-                        &mut is_toggled,
-                    )
-                    .labelled_by(label.id);
-                } else {
-                    let hint = match field.label.as_str() {
-                        "URL" => "https://…",
-                        "Date" => "YYYY-MM-DD",
-                        _ => "Value",
-                    };
-                    show_text_input(
-                        ui,
-                        ("vault_item_field", index),
-                        &mut field.value,
-                        hint,
-                        true,
-                    )
-                    .labelled_by(label.id);
-                }
-            });
+            ui.allocate_ui(
+                egui::vec2(value_width, ui.spacing().interact_size.y),
+                |ui| {
+                    ui.set_width(value_width);
+                    if field.is_secret {
+                        show_secret_input(
+                            ui,
+                            ("vault_item_field", index),
+                            &mut field.value,
+                            is_revealed,
+                            false,
+                            "Secret value",
+                            &mut is_toggled,
+                        )
+                        .labelled_by(label.id);
+                    } else {
+                        let hint = match field.label.as_str() {
+                            "URL" => "https://…",
+                            "Date" => "YYYY-MM-DD",
+                            _ => "Value",
+                        };
+                        show_text_input(
+                            ui,
+                            ("vault_item_field", index),
+                            &mut field.value,
+                            hint,
+                            true,
+                        )
+                        .labelled_by(label.id);
+                    }
+                },
+            );
             let caption = if field.label.is_empty() {
                 "Remove this field".to_owned()
             } else {
                 format!("Remove {}", field.label)
             };
-            if show_icon_button(ui, icons::TRASH, &caption).clicked() {
+            let is_removed = show_row_delete(ui, &caption);
+            if is_removed {
                 removed = Some(index);
             }
         });
