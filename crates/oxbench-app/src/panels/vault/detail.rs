@@ -20,6 +20,8 @@ use crate::style::palette::Palette;
 /// Long values and secrets take a full row; short ones sit two to a row.
 const SHORT_VALUE_CHARS: usize = 28;
 const SECONDS_PER_DAY: i64 = 86_400;
+/// How long after a save the item reads "saved just now".
+const JUST_NOW_SECONDS: i64 = 120;
 const MASK: &str = "••••••••••••••••";
 
 pub enum DetailAction {
@@ -52,6 +54,7 @@ pub fn show_detail(
                 action = Some(DetailAction::Copied(copied));
             }
             show_fact_cards(ui, entry, contents, now);
+            show_tags(ui, entry);
             if !entry.notes.trim().is_empty() {
                 ui.add_space(16.0);
                 show_caps_label(ui, "Notes");
@@ -86,9 +89,9 @@ fn show_heading(ui: &mut egui::Ui, entry: &Entry, now: i64) -> bool {
                 );
                 ui.label(
                     egui::RichText::new(format!(
-                        "{} · updated {}",
+                        "{} · {}",
                         entry.kind.singular(),
-                        describe_age(now - entry.updated_at)
+                        describe_saved(now - entry.updated_at)
                     ))
                     .font(text_font(12.0, Weight::Regular))
                     .color(palette.text_weak),
@@ -293,12 +296,12 @@ fn show_fact_cards(ui: &mut egui::Ui, entry: &Entry, contents: &VaultContents, n
         } else {
             format!("Rotation overdue by {} days", -days_left)
         };
-        cards.push((
-            icons::ARROWS_CLOCKWISE,
-            days_left >= 0,
-            title,
-            format!("{rotation_days}-day reminder"),
-        ));
+        let detail = if now - entry.updated_at < JUST_NOW_SECONDS {
+            "Reminder set".to_owned()
+        } else {
+            format!("{rotation_days}-day reminder")
+        };
+        cards.push((icons::CLOCK, days_left >= 0, title, detail));
     }
     if cards.is_empty() {
         return;
@@ -307,6 +310,32 @@ fn show_fact_cards(ui: &mut egui::Ui, entry: &Entry, contents: &VaultContents, n
     ui.columns(cards.len(), |columns| {
         for (column, (icon, is_good, title, detail)) in columns.iter_mut().zip(&cards) {
             show_fact_card(column, icon, *is_good, title, detail);
+        }
+    });
+}
+
+fn show_tags(ui: &mut egui::Ui, entry: &Entry) {
+    if entry.tags.is_empty() {
+        return;
+    }
+    let palette = Palette::of(ui);
+    ui.add_space(16.0);
+    show_caps_label(ui, "Tags");
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        for tag in &entry.tags {
+            egui::Frame::new()
+                .fill(palette.accent_soft)
+                .corner_radius(20)
+                .inner_margin(egui::Margin::symmetric(10, 4))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(tag)
+                            .font(text_font(12.5, Weight::Semibold))
+                            .color(palette.accent_text),
+                    );
+                });
         }
     });
 }
@@ -362,6 +391,14 @@ fn capitalize(text: &str) -> String {
 }
 
 /// "today", "yesterday", "18 days ago".
+/// "saved just now" right after a save, "updated 3 days ago" later.
+fn describe_saved(seconds: i64) -> String {
+    if seconds < JUST_NOW_SECONDS {
+        return "saved just now".to_owned();
+    }
+    format!("updated {}", describe_age(seconds))
+}
+
 pub fn describe_age(seconds: i64) -> String {
     match seconds.max(0) / SECONDS_PER_DAY {
         0 => "today".to_owned(),

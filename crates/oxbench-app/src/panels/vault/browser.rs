@@ -2,23 +2,25 @@
 //! types and tags, the items sorted by last used, and the selected item.
 
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
 use super::Session;
 use super::detail::{DetailAction, show_detail};
 use super::editor::{Draft, EditorAction, show_editor};
+use super::settings::Section;
 use crate::backend::vault::entries::{Entry, EntryKind};
 use crate::components::chip::show_chip;
 use crate::components::glyph_tile::{TileSize, TileTone, paint_glyph_tile};
-use crate::components::icon_button::{icon_label_button, primary_button};
+use crate::components::icon_button::{icon_label_button, primary_button, show_framed_icon_button};
 use crate::components::panel_card::{BodyPadding, show_panel_card};
 use crate::components::pill::{PillTone, show_tone_pill};
 use crate::components::search_field::show_search_field;
 use crate::components::section_title::show_section_title;
 use crate::components::status::{StatusTone, show_status};
 use crate::panels::markdown::PreviewState;
-use crate::style::fonts::{Weight, mono_font, text_font};
+use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
 use crate::style::palette::Palette;
 
@@ -26,6 +28,7 @@ const TYPES_WIDTH: f32 = 200.0;
 const ITEMS_WIDTH: f32 = 330.0;
 const PANE_GAP: f32 = 14.0;
 const ITEM_ROW_HEIGHT: f32 = 58.0;
+const TOAST_DURATION: Duration = Duration::from_secs(8);
 const SEARCH_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F);
 
@@ -41,6 +44,18 @@ pub struct Browser {
     pub(super) revealed: HashSet<(String, usize)>,
     /// The selected item's notes, rendered as Markdown.
     notes_view: PreviewState,
+    /// Items added since the vault was opened, marked "New" in the list.
+    added: HashSet<String>,
+    saved_toast: Option<SavedToast>,
+}
+
+/// "Saved to vault · GitHub", with Undo, for a few seconds after a save.
+struct SavedToast {
+    id: String,
+    name: String,
+    /// The item as it was before the save; `None` when the save added it.
+    previous: Option<Entry>,
+    shown_at: Instant,
 }
 
 /// What the browser did this frame, for the tool to save and report.
@@ -49,6 +64,7 @@ pub struct BrowserOutcome {
     pub is_changed: bool,
     pub message: Option<String>,
     pub wants_lock: bool,
+    pub open_settings: Option<Section>,
 }
 
 pub fn show_browser(
@@ -57,6 +73,7 @@ pub fn show_browser(
     notice: Option<&(StatusTone, String)>,
 ) -> BrowserOutcome {
     let mut outcome = BrowserOutcome::default();
+    let page_rect = ui.max_rect();
     if session.browser.draft.is_some() {
         if let Some((tone, message)) = notice {
             show_status(ui, *tone, message);
@@ -83,7 +100,104 @@ pub fn show_browser(
             &mut outcome,
         );
     });
+    show_saved_toast(ui, session, page_rect, &mut outcome);
     outcome
+}
+
+fn show_saved_toast(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    page_rect: egui::Rect,
+    outcome: &mut BrowserOutcome,
+) {
+    let Some(toast) = &session.browser.saved_toast else {
+        return;
+    };
+    let shown_for = toast.shown_at.elapsed();
+    if shown_for >= TOAST_DURATION {
+        session.browser.saved_toast = None;
+        return;
+    }
+    ui.ctx()
+        .request_repaint_after(TOAST_DURATION.saturating_sub(shown_for));
+    let palette = Palette::of(ui);
+    let (fill, text_color) = (palette.text_strong, palette.surface);
+    let mut is_undone = false;
+    let mut is_dismissed = false;
+    egui::Area::new(egui::Id::unique("vault_saved_toast"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::CENTER_BOTTOM)
+        .fixed_pos(egui::pos2(page_rect.center().x, page_rect.bottom() - 18.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(fill)
+                .corner_radius(12)
+                .inner_margin(egui::Margin::symmetric(16, 10))
+                .shadow(egui::Shadow {
+                    offset: [0, 6],
+                    blur: 18,
+                    spread: 0,
+                    color: egui::Color32::from_black_alpha(40),
+                })
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        ui.label(
+                            icons::icon_text(icons::CHECK_CIRCLE)
+                                .size(15.0)
+                                .color(palette.success.lerp_to_gamma(text_color, 0.3)),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("Saved to vault · {}", toast.name))
+                                .font(text_font(13.5, Weight::Semibold))
+                                .color(text_color),
+                        );
+                        let undo = egui::Button::new(
+                            egui::RichText::new("Undo")
+                                .font(text_font(13.5, Weight::Bold))
+                                .color(text_color),
+                        )
+                        .frame(false);
+                        is_undone = ui.add(undo).on_hover_text("Undo this save").clicked();
+                        let close = egui::Button::new(
+                            egui::RichText::new(icons::X)
+                                .font(icon_font(13.0))
+                                .color(text_color),
+                        )
+                        .frame(false);
+                        is_dismissed = ui.add(close).on_hover_text("Dismiss").clicked();
+                    });
+                });
+        });
+    if is_dismissed {
+        session.browser.saved_toast = None;
+    }
+    if is_undone {
+        undo_save(session, outcome);
+    }
+}
+
+/// Puts the item back as it was before the last save, or removes it if the save added it.
+fn undo_save(session: &mut Session, outcome: &mut BrowserOutcome) {
+    let Some(toast) = session.browser.saved_toast.take() else {
+        return;
+    };
+    if let Some(previous) = toast.previous {
+        if let Some(entry) = session.contents.find_mut(&toast.id) {
+            *entry = previous;
+        }
+    } else {
+        session
+            .contents
+            .entries
+            .retain(|entry| entry.id != toast.id);
+        session.browser.added.remove(&toast.id);
+        if session.browser.selected.as_deref() == Some(toast.id.as_str()) {
+            session.browser.selected = None;
+        }
+    }
+    outcome.is_changed = true;
+    outcome.message = Some(format!("Undid the save of \"{}\".", toast.name));
 }
 
 fn show_toolbar(ui: &mut egui::Ui, session: &mut Session, outcome: &mut BrowserOutcome) {
@@ -91,7 +205,7 @@ fn show_toolbar(ui: &mut egui::Ui, session: &mut Session, outcome: &mut BrowserO
     let count = session.contents.entries.len();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        let actions_width = 250.0;
+        let actions_width = 300.0;
         ui.allocate_ui(
             egui::vec2(ui.available_width() - actions_width, 34.0),
             |ui| {
@@ -111,6 +225,7 @@ fn show_toolbar(ui: &mut egui::Ui, session: &mut Session, outcome: &mut BrowserO
                 let kind = browser.kind.unwrap_or(EntryKind::Login);
                 browser.draft = Some(Draft::new_entry(kind));
             }
+            show_settings_menu(ui, outcome);
             let lock_shortcut = ui.ctx().format_shortcut(&super::LOCK_SHORTCUT);
             if ui
                 .add(icon_label_button(icons::LOCK, "Lock now"))
@@ -121,6 +236,79 @@ fn show_toolbar(ui: &mut egui::Ui, session: &mut Session, outcome: &mut BrowserO
             }
         });
     });
+}
+
+/// The gear and its menu: the vault settings, and Lock now.
+fn show_settings_menu(ui: &mut egui::Ui, outcome: &mut BrowserOutcome) {
+    let gear = show_framed_icon_button(ui, icons::GEAR_SIX, "Vault settings", false);
+    egui::Popup::menu(&gear)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(6.0)
+        .show(|ui| {
+            ui.set_width(310.0);
+            if show_menu_row(
+                ui,
+                icons::KEY,
+                "Change master password",
+                "Re-encrypts all items on this device",
+            ) {
+                outcome.open_settings = Some(Section::MasterPassword);
+            }
+            if show_menu_row(
+                ui,
+                icons::CLOCK,
+                "Auto-lock",
+                "5 minutes · and when the window loses focus",
+            ) {
+                outcome.open_settings = Some(Section::AutoLock);
+            }
+            ui.separator();
+            if show_menu_row(ui, icons::LOCK, "Lock now", "") {
+                outcome.wants_lock = true;
+            }
+        });
+}
+
+fn show_menu_row(ui: &mut egui::Ui, icon: &str, title: &str, detail: &str) -> bool {
+    let palette = Palette::of(ui);
+    let height = if detail.is_empty() { 36.0 } else { 46.0 };
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, title));
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, 8, palette.accent_soft);
+    }
+    let icon_center = egui::pos2(rect.left() + 18.0, rect.top() + 18.0);
+    painter.text(
+        icon_center,
+        egui::Align2::CENTER_CENTER,
+        icon,
+        icon_font(15.0),
+        palette.text,
+    );
+    let text_left = rect.left() + 38.0;
+    painter.text(
+        egui::pos2(text_left, icon_center.y),
+        egui::Align2::LEFT_CENTER,
+        title,
+        text_font(13.5, Weight::Semibold),
+        palette.text_strong,
+    );
+    if !detail.is_empty() {
+        painter.text(
+            egui::pos2(text_left, icon_center.y + 17.0),
+            egui::Align2::LEFT_CENTER,
+            detail,
+            text_font(12.0, Weight::Regular),
+            palette.text_weak,
+        );
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 fn show_types_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
@@ -262,7 +450,8 @@ fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
                             for entry in &listed {
                                 let is_selected =
                                     browser.selected.as_deref() == Some(entry.id.as_str());
-                                if show_item_row(ui, entry, is_selected) {
+                                let is_new = browser.added.contains(&entry.id);
+                                if show_item_row(ui, entry, is_selected, is_new) {
                                     browser.selected = Some(entry.id.clone());
                                     browser.draft = None;
                                 }
@@ -273,7 +462,7 @@ fn show_items_pane(ui: &mut egui::Ui, session: &mut Session, size: egui::Vec2) {
     );
 }
 
-fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool) -> bool {
+fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool, is_new: bool) -> bool {
     let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ITEM_ROW_HEIGHT),
@@ -339,7 +528,9 @@ fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool) -> bool {
         summary,
         palette.text_weak,
     );
-    if let Some(tag) = pill {
+    if is_new {
+        paint_new_badge(painter, rect, &palette);
+    } else if let Some(tag) = pill {
         let mut tag_ui = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(egui::Rect::from_min_max(
@@ -353,6 +544,22 @@ fn show_item_row(ui: &mut egui::Ui, entry: &Entry, is_selected: bool) -> bool {
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+}
+
+/// The solid "New" pill on an item added since the vault was opened.
+fn paint_new_badge(painter: &egui::Painter, row: egui::Rect, palette: &Palette) {
+    let text = painter.layout_no_wrap(
+        "New".to_owned(),
+        text_font(11.5, Weight::Bold),
+        palette.on_accent,
+    );
+    let size = text.size() + egui::vec2(16.0, 6.0);
+    let badge = egui::Rect::from_min_size(
+        egui::pos2(row.right() - 12.0 - size.x, row.center().y - size.y / 2.0),
+        size,
+    );
+    painter.rect_filled(badge, size.y / 2.0, palette.accent);
+    painter.galley(badge.center() - text.size() / 2.0, text, palette.on_accent);
 }
 
 /// One line of text, cut short with an ellipsis when it doesn't fit `width`.
@@ -377,14 +584,22 @@ fn show_editor_page(ui: &mut egui::Ui, session: &mut Session, outcome: &mut Brow
         Some(EditorAction::Save(entry)) => {
             let id = entry.id.clone();
             let name = entry.name.clone();
-            match session.contents.find_mut(&id) {
-                Some(saved) => *saved = entry,
-                None => session.contents.entries.push(entry),
-            }
+            let previous = if let Some(saved) = session.contents.find_mut(&id) {
+                Some(std::mem::replace(saved, entry))
+            } else {
+                session.contents.entries.push(entry);
+                session.browser.added.insert(id.clone());
+                None
+            };
+            session.browser.saved_toast = Some(SavedToast {
+                id: id.clone(),
+                name,
+                previous,
+                shown_at: Instant::now(),
+            });
             session.browser.selected = Some(id);
             session.browser.draft = None;
             outcome.is_changed = true;
-            outcome.message = Some(format!("Saved \"{name}\"."));
         }
         Some(EditorAction::Delete(id)) => {
             let name = session

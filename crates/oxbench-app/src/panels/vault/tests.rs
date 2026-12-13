@@ -124,7 +124,7 @@ fn a_new_vault_saves_items_and_reopens_with_the_password() {
     harness.get_by_label("No items yet. Add one with + New item.");
     harness.get_by_label_contains("Your vault is ready.");
     add_login(&mut harness, "GitHub", "ada", "s3cret-pass-word");
-    harness.get_by_label_contains("Saved \"GitHub\"");
+    harness.get_by_label("Saved to vault · GitHub");
     harness.get_by_label("ada");
     assert!(
         harness.query_by_label("s3cret-pass-word").is_none(),
@@ -283,5 +283,104 @@ fn auto_lock_can_be_switched_off_when_creating_the_vault() {
     std::thread::sleep(Duration::from_millis(300));
     harness.run();
     assert!(is_unlocked(harness.state()), "auto-lock is off");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn undo_takes_back_the_last_save() {
+    let folder = temp_folder("undo");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    add_login(&mut harness, "GitHub", "ada", "s3cret-pass-word");
+    harness.get_by_role_and_label(Role::Button, "Undo").click();
+    harness.run();
+    assert_eq!(
+        session(&mut harness).contents.entries.len(),
+        0,
+        "the new item is gone"
+    );
+    harness.get_by_label_contains("Undid the save of \"GitHub\"");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+fn open_password_change(harness: &mut Harness<'_, VaultTool>) {
+    harness
+        .get_by_role_and_label(Role::Button, "Vault settings")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Change master password")
+        .click();
+    harness.run();
+    harness.get_by_label("Change master password");
+}
+
+fn submit_password_change(harness: &mut Harness<'_, VaultTool>, current: &str, new: &str) {
+    type_into(harness, "Current password", current);
+    type_into(harness, "New password", new);
+    type_into(harness, "Confirm new password", new);
+    harness
+        .get_by_role_and_label(Role::Button, "Change password")
+        .click();
+    step_until(harness, |tool| !tool.is_working());
+    harness.run();
+}
+
+#[test]
+fn the_master_password_can_be_changed_from_the_settings() {
+    let folder = temp_folder("change-password");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    add_login(&mut harness, "Bank", "me", "bank-password-1");
+    open_password_change(&mut harness);
+
+    submit_password_change(&mut harness, "not the password", "brand new password");
+    harness.get_by_label("That isn't the current password.");
+
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    type_into(&mut harness, "Master password", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut harness, is_unlocked);
+    harness.run();
+    open_password_change(&mut harness);
+    submit_password_change(&mut harness, PASSWORD, "brand new password");
+    harness.get_by_label_contains("Password changed.");
+    harness.get_by_role_and_label(Role::Button, "Bank");
+
+    let mut reopened = open_vault_tool(&folder, Duration::from_secs(300));
+    type_into(&mut reopened, "Master password", PASSWORD);
+    reopened.key_press(egui::Key::Enter);
+    step_until(&mut reopened, |tool| !tool.is_working());
+    reopened.run();
+    reopened.get_by_label("That password doesn't open this vault.");
+
+    let mut reopened = open_vault_tool(&folder, Duration::from_secs(300));
+    type_into(&mut reopened, "Master password", "brand new password");
+    reopened
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut reopened, is_unlocked);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn auto_lock_can_be_switched_from_the_settings() {
+    let folder = temp_folder("auto-lock-setting");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    harness
+        .get_by_role_and_label(Role::Button, "Vault settings")
+        .click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Auto-lock")
+        .click();
+    harness.run();
+    harness.get_by_label("Lock automatically").click();
+    harness.run();
+    assert!(!session(&mut harness).contents.settings.should_auto_lock);
+    harness.get_by_label_contains("Auto-lock is off.");
     std::fs::remove_dir_all(&folder).unwrap();
 }

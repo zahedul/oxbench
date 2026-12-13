@@ -84,7 +84,13 @@ pub fn show_password_step(
             "Create your vault",
             "Choose a master password. It never leaves this device and is never stored.",
         );
-        show_two_columns(ui, form, show_password_fields, show_password_notes);
+        show_two_columns(
+            ui,
+            LEFT_SHARE,
+            form,
+            show_password_fields,
+            show_password_notes,
+        );
         ui.add_space(20.0);
         let can_continue = password_problem(&form.password, &form.confirmation).is_none()
             && form.has_accepted_no_reset
@@ -125,6 +131,7 @@ pub fn show_recovery_step(
         );
         show_two_columns(
             ui,
+            LEFT_SHARE,
             form,
             |ui, form| {
                 if let Some(saved) = show_key_and_confirmation(ui, key, form) {
@@ -201,7 +208,11 @@ fn show_password_fields(ui: &mut egui::Ui, form: &mut SetupForm) {
 
 /// A caption row above a field: the label on the left, a note on the right. Returns the
 /// label's id, so the field can be named after it for screen readers.
-fn show_label_row(ui: &mut egui::Ui, text: &str, add_note: impl FnOnce(&mut egui::Ui)) -> egui::Id {
+pub(super) fn show_label_row(
+    ui: &mut egui::Ui,
+    text: &str,
+    add_note: impl FnOnce(&mut egui::Ui),
+) -> egui::Id {
     let palette = Palette::of(ui);
     let (label, ()) = egui::Sides::new().show(
         ui,
@@ -264,7 +275,7 @@ pub(super) fn show_strength_bar(ui: &mut egui::Ui, strength: &Strength) {
     );
 }
 
-fn show_stronger_checklist(ui: &mut egui::Ui, password: &str, strength: &Strength) {
+pub(super) fn show_stronger_checklist(ui: &mut egui::Ui, password: &str, strength: &Strength) {
     let palette = Palette::of(ui);
     let length = password.chars().count();
     let checks = [
@@ -516,7 +527,7 @@ fn show_advice_row(ui: &mut egui::Ui, icon: &str, icon_color: egui::Color32, tex
     });
 }
 
-fn show_warning_box(ui: &mut egui::Ui, lead: Option<&str>, text: &str) {
+pub(super) fn show_warning_box(ui: &mut egui::Ui, lead: Option<&str>, text: &str) {
     let palette = Palette::of(ui);
     egui::Frame::new()
         .fill(palette.warning.gamma_multiply(0.12))
@@ -685,14 +696,15 @@ fn show_icon_tile(ui: &mut egui::Ui, icon: &str, side: f32) {
 }
 
 /// Two columns side by side, each given `state` in turn.
-fn show_two_columns<T: ?Sized>(
+pub(super) fn show_two_columns<T: ?Sized>(
     ui: &mut egui::Ui,
+    left_share: f32,
     state: &mut T,
     add_left: impl FnOnce(&mut egui::Ui, &mut T),
     add_right: impl FnOnce(&mut egui::Ui, &mut T),
 ) {
     let width = ui.available_width();
-    let left_width = ((width - COLUMN_GAP) * LEFT_SHARE).floor();
+    let left_width = ((width - COLUMN_GAP) * left_share).floor();
     let right_width = width - COLUMN_GAP - left_width;
     let spacing = ui.spacing().item_spacing;
     ui.horizontal_top(|ui| {
@@ -720,17 +732,17 @@ fn show_caps_label(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-fn small_text(text: &str, color: egui::Color32) -> egui::RichText {
+pub(super) fn small_text(text: &str, color: egui::Color32) -> egui::RichText {
     egui::RichText::new(text)
         .font(text_font(12.5, Weight::Regular))
         .color(color)
 }
 
-fn tall_button(label: &str) -> egui::Button<'_> {
+pub(super) fn tall_button(label: &str) -> egui::Button<'_> {
     egui::Button::new(label).min_size(egui::vec2(0.0, 40.0))
 }
 
-fn show_progress_or_notice(
+pub(super) fn show_progress_or_notice(
     ui: &mut egui::Ui,
     is_working: bool,
     working: &str,

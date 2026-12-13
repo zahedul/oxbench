@@ -626,7 +626,60 @@ fn render_new_database_item(
         output_dir,
         &format!("vault-new-item-lower-{theme_name}"),
     );
-    harness.get_by_label("Cancel").click();
+    harness.get_by_label("Remove this field").click();
+    harness.run();
+    harness.get_by_label_contains("Save to vault").click();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-saved-item-{theme_name}"),
+    );
+    harness.get_by_label("NOTES").scroll_to_me();
+    harness.run();
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-saved-item-lower-{theme_name}"),
+    );
+    render_password_change(harness, output_dir, theme_name);
+}
+
+/// The settings menu, then the change-password page part filled in.
+fn render_password_change(
+    harness: &mut Harness<'_, OxbenchApp>,
+    output_dir: &str,
+    theme_name: &str,
+) {
+    use egui::accesskit::Role;
+
+    harness
+        .get_by_role_and_label(Role::Button, "Vault settings")
+        .click();
+    harness.run();
+    save_render(harness, output_dir, &format!("vault-menu-{theme_name}"));
+    harness
+        .get_by_role_and_label(Role::MenuItem, "Change master password")
+        .click();
+    harness.run();
+    for (label, text) in [
+        ("Current password", "correct horse battery"),
+        ("New password", "violet-harbor-quiet"),
+        ("Confirm new password", "violet-harbor-quiet"),
+    ] {
+        harness.get_by_label(label).focus();
+        harness.run();
+        harness.get_by_label(label).type_text(text);
+        harness.run();
+    }
+    save_render(
+        harness,
+        output_dir,
+        &format!("vault-change-password-{theme_name}"),
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
     harness.run();
 }
 

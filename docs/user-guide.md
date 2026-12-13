@@ -178,6 +178,15 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **Tags** filter the list. Type a tag and press Enter, a comma or a space.
 - **Custom fields** (+ Text, + Secret, + URL, + Date) hold anything the type has no field for.
 
+After you save, the item opens with a **New** badge, and a message at the bottom offers **Undo**
+for a few seconds, which puts the item back as it was (or removes it, if it was new).
+
+**Settings.** The gear next to **Lock now** opens the vault's settings:
+
+- **Change master password** asks for the current password, then the new one twice. Your items
+  are re-encrypted with the new password; your recovery key keeps working.
+- **Auto-lock** turns locking after 5 minutes (and when the window loses focus) on or off.
+
 **Copying.** When you copy a secret, Oxbench clears it from the clipboard after 30 seconds,
 unless you have copied something else by then.
 
