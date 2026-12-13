@@ -122,7 +122,7 @@ mod tests {
     fn other_files_and_pasted_text_open_elsewhere() {
         assert_eq!(
             resolve_link("diagram.png", Some(Path::new("/docs"))),
-            LinkTarget::External("/docs/diagram.png".to_owned())
+            LinkTarget::External(Path::new("/docs").join("diagram.png").display().to_string())
         );
         assert_eq!(
             resolve_link("hr.md", None),
