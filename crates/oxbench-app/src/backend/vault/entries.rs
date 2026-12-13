@@ -126,6 +126,7 @@ impl EntryKind {
                 ("Security", false),
                 ("Password", true),
                 ("Hidden network", false),
+                ("Band", false),
             ],
             EntryKind::SecureNote => &[("Note", true)],
         }

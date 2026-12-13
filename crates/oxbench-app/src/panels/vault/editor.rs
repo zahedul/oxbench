@@ -13,6 +13,9 @@ use super::note_editor::show_note_editor;
 use super::setup_wizard::show_inline_strength;
 use crate::backend::keypair::read_openssh_public;
 use crate::backend::password::{PasswordSpec, check_strength, generate_password};
+use crate::backend::qr::{
+    ErrorCorrection, QrMatrix, WifiNetwork, WifiSecurity, build_wifi_payload, encode_qr,
+};
 use crate::backend::vault::entries::{ENVIRONMENTS, Entry, EntryKind, Field};
 use crate::components::card::card_frame;
 use crate::components::icon_button::{icon_label_button, primary_button, show_icon_button};
@@ -27,6 +30,8 @@ const CARD_GAP: f32 = 14.0;
 const CELL_GAP: f32 = 14.0;
 const ROW_GAP: f32 = 4.0;
 const CAPTION_HEIGHT: f32 = 20.0;
+/// Narrower than this, the fields of a row stack instead of sharing it.
+const MIN_FIELD_WIDTH: f32 = 170.0;
 const FOOTER_HEIGHT: f32 = 56.0;
 const GENERATED_LENGTH: usize = 24;
 const SAVE_SHORTCUT: egui::KeyboardShortcut =
@@ -51,7 +56,20 @@ const PROVIDERS: &[&str] = &[
     "Cloudflare",
     "Other",
 ];
-const WIFI_SECURITY: &[&str] = &["WPA3", "WPA2", "WEP", "None"];
+const WIFI_SECURITY: &[&str] = &[
+    "WPA3 Personal",
+    "WPA2 Personal",
+    "WPA2 / WPA3 Personal",
+    "WPA3 Enterprise",
+    "WEP",
+    "None",
+];
+const WIFI_BANDS: &[&str] = &["Auto (2.4 / 5 GHz)", "2.4 GHz", "5 GHz", "6 GHz"];
+/// The join code's card beside the Wi-Fi fields.
+const QR_CARD_WIDTH: f32 = 190.0;
+const QR_SIZE: f32 = 132.0;
+/// Below this the fields beside the card would be too narrow for two to a row.
+const JOIN_CODE_BESIDE_FROM: f32 = 560.0;
 const YES_NO: &[&str] = &["No", "Yes"];
 
 #[derive(Clone, Copy)]
@@ -285,11 +303,15 @@ fn layout(kind: EntryKind) -> &'static [&'static [Cell]] {
             const {
                 &[
                     &[
-                        required("Network name", Input::Text, 0.6, "Home"),
-                        cell("Security", Input::Choice(WIFI_SECURITY), 0.4, ""),
+                        required("Network name", Input::Text, 0.5, "Office Floor 2")
+                            .titled("Network name (SSID)"),
+                        cell("Security", Input::Choice(WIFI_SECURITY), 0.5, ""),
                     ],
-                    &[cell("Password", GENERATED_SECRET, 1.0, "")],
-                    &[cell("Hidden network", Input::Choice(YES_NO), 0.3, "")],
+                    &[required("Password", GENERATED_SECRET, 1.0, "").titled("Wi-Fi password")],
+                    &[
+                        cell("Band", Input::Choice(WIFI_BANDS), 0.5, ""),
+                        cell("Hidden network", Input::Choice(YES_NO), 0.5, ""),
+                    ],
                 ]
             }
         }
@@ -650,11 +672,9 @@ fn show_form(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 5.0;
             show_name_row(ui, draft);
-            for row in layout(draft.entry.kind) {
-                ui.add_space(ROW_GAP);
-                if let Some(copied) = show_cells(ui, draft, row) {
-                    action = Some(EditorAction::Copied(copied));
-                }
+            ui.add_space(ROW_GAP);
+            if let Some(copied) = show_field_rows(ui, draft) {
+                action = Some(EditorAction::Copied(copied));
             }
             ui.add_space(ROW_GAP);
             show_notes_and_tags(ui, draft);
@@ -728,7 +748,9 @@ fn show_row<T>(
     mut add_cell: impl FnMut(&mut egui::Ui, &T),
 ) {
     let spacing = ui.spacing().item_spacing;
-    if ui.available_width() < STACK_FIELDS_BELOW {
+    #[expect(clippy::cast_precision_loss, reason = "a row has a handful of fields")]
+    let needed = items.len() as f32 * MIN_FIELD_WIDTH;
+    if items.len() > 1 && ui.available_width() < needed {
         for (position, item) in items.iter().enumerate() {
             if position > 0 {
                 ui.add_space(ROW_GAP);
@@ -801,6 +823,19 @@ fn note(ui: &mut egui::Ui, text: &str) {
 
 /// The name and environment. A secure note has a title instead, and no environment.
 fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
+    // A Wi-Fi network has no dev, staging or prod, so it gets the whole row for its name.
+    if draft.entry.kind == EntryKind::Wifi {
+        let label = show_caption(ui, "Name", true, |_| {});
+        show_text_input(
+            ui,
+            "vault_item_name",
+            &mut draft.entry.name,
+            name_hint(draft.entry.kind),
+            false,
+        )
+        .labelled_by(label);
+        return;
+    }
     if draft.entry.kind == EntryKind::SecureNote {
         let label = show_caption(ui, "Title", true, |_| {});
         show_text_input(
@@ -852,6 +887,141 @@ fn show_name_row(ui: &mut egui::Ui, draft: &mut Draft) {
             show_environment_switch(ui, &mut draft.entry.tags);
         });
     });
+}
+
+/// The type's rows of fields; a Wi-Fi network's sit beside the code that joins it.
+fn show_field_rows(ui: &mut egui::Ui, draft: &mut Draft) -> Option<String> {
+    let has_join_code = draft.entry.kind == EntryKind::Wifi;
+    let can_fit_beside = ui.available_width() >= JOIN_CODE_BESIDE_FROM;
+    if has_join_code && can_fit_beside {
+        let spacing = ui.spacing().item_spacing;
+        let fields_width = ui.available_width() - QR_CARD_WIDTH - CELL_GAP;
+        return ui
+            .horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = CELL_GAP;
+                let copied = ui
+                    .vertical(|ui| {
+                        ui.spacing_mut().item_spacing = spacing;
+                        ui.set_width(fields_width.floor());
+                        show_rows_of_cells(ui, draft)
+                    })
+                    .inner;
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = spacing;
+                    ui.add_space(CAPTION_HEIGHT + spacing.y);
+                    show_join_code(ui, &draft.entry);
+                });
+                copied
+            })
+            .inner;
+    }
+    let copied = show_rows_of_cells(ui, draft);
+    if has_join_code {
+        ui.add_space(ROW_GAP);
+        show_join_code(ui, &draft.entry);
+    }
+    copied
+}
+
+fn show_rows_of_cells(ui: &mut egui::Ui, draft: &mut Draft) -> Option<String> {
+    let mut copied = None;
+    for (position, row) in layout(draft.entry.kind).iter().enumerate() {
+        if position > 0 {
+            ui.add_space(ROW_GAP);
+        }
+        if let Some(what) = show_cells(ui, draft, row) {
+            copied = Some(what);
+        }
+    }
+    copied
+}
+
+/// The QR code phones scan to join the network, made from the fields as they are typed.
+fn show_join_code(ui: &mut egui::Ui, entry: &Entry) {
+    let palette = Palette::of(ui);
+    let network = wifi_network(entry);
+    let matrix = (!network.ssid.trim().is_empty())
+        .then(|| encode_qr(&build_wifi_payload(&network), ErrorCorrection::Medium).ok())
+        .flatten();
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0, palette.border))
+        .corner_radius(12)
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(QR_CARD_WIDTH - 30.0);
+            ui.vertical_centered(|ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::Vec2::splat(QR_SIZE), egui::Sense::hover());
+                if let Some(matrix) = &matrix {
+                    paint_qr(ui, rect, matrix);
+                } else {
+                    ui.painter().rect_filled(rect, 8, palette.tile);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Fill in the\nnetwork name",
+                        text_font(12.0, Weight::Regular),
+                        palette.text_faint,
+                    );
+                }
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Image, true, "Wi-Fi join code")
+                });
+                ui.label(
+                    egui::RichText::new("Scan to join")
+                        .font(text_font(12.0, Weight::Medium))
+                        .color(palette.text_weak),
+                );
+            });
+        });
+}
+
+/// Black modules on white whatever the theme, since that is what phone cameras read best.
+fn paint_qr(ui: &egui::Ui, rect: egui::Rect, matrix: &QrMatrix) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6, egui::Color32::WHITE);
+    let quiet_zone = 2.0;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a QR code is at most 177 modules wide"
+    )]
+    let modules = matrix.width as f32 + 2.0 * quiet_zone;
+    let module = rect.width() / modules;
+    for y in 0..matrix.width {
+        for x in 0..matrix.width {
+            if !matrix.is_dark(x, y) {
+                continue;
+            }
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "a QR code is at most 177 modules wide"
+            )]
+            let (column, row) = (x as f32 + quiet_zone, y as f32 + quiet_zone);
+            let min = rect.min + egui::vec2(column * module, row * module);
+            // A hair of overlap so neighbouring modules don't show seams between them.
+            let square = egui::Rect::from_min_size(min, egui::Vec2::splat(module + 0.3));
+            painter.rect_filled(square, 0, egui::Color32::BLACK);
+        }
+    }
+}
+
+fn wifi_network(entry: &Entry) -> WifiNetwork {
+    let security = entry.field("Security").unwrap_or_default();
+    let security = if security == "None" {
+        WifiSecurity::Open
+    } else if security.starts_with("WEP") {
+        WifiSecurity::Wep
+    } else {
+        WifiSecurity::Wpa
+    };
+    WifiNetwork {
+        ssid: entry.field("Network name").unwrap_or_default().to_owned(),
+        password: entry.field("Password").unwrap_or_default().to_owned(),
+        security,
+        is_hidden: entry.field("Hidden network") == Some("Yes"),
+    }
 }
 
 fn name_hint(kind: EntryKind) -> &'static str {
@@ -1867,6 +2037,12 @@ mod tests {
         assert!(draft.missing_required());
         let network = draft.field_index("Network name").unwrap();
         "home-5g".clone_into(&mut draft.entry.fields[network].value);
+        assert!(
+            draft.missing_required(),
+            "the Wi-Fi password is required too"
+        );
+        let password = draft.field_index("Password").unwrap();
+        "correct horse".clone_into(&mut draft.entry.fields[password].value);
         assert!(!draft.missing_required());
     }
 }

@@ -662,6 +662,7 @@ fn render_vault(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_n
     render_api_key(harness, output_dir, theme_name);
     render_ssh_key(harness, output_dir, theme_name);
     render_cloud_account(harness, output_dir, theme_name);
+    render_wifi(harness, output_dir, theme_name);
     render_note_and_env_file(harness, output_dir, theme_name);
     render_new_database_item(harness, output_dir, theme_name);
     harness.get_by_label_contains("Lock now").click();
@@ -844,6 +845,37 @@ fn render_cloud_account(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str,
         output_dir,
         &format!("vault-new-cloud-{theme_name}"),
     );
+    harness.get_by_label("Cancel").click();
+    harness.run();
+}
+
+/// A new Wi-Fi network, filled in like its design, with its join code beside the fields.
+fn render_wifi(harness: &mut Harness<'_, OxbenchApp>, output_dir: &str, theme_name: &str) {
+    use egui::accesskit::Role;
+
+    harness.get_by_label("+ New item").click();
+    harness.run();
+    harness.get_by_role_and_label(Role::Button, "Wi-Fi").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Prod").is_none(),
+        "a Wi-Fi network has no environment"
+    );
+    for (label, text) in [
+        ("Name", "Office Wi-Fi"),
+        ("Network name (SSID)", "Office Floor 2"),
+        ("Wi-Fi password", "kT9#vQ2!mZ7$pL4x"),
+        ("Notes", "Guest network is separate."),
+        ("Tags", "shared "),
+    ] {
+        type_into_last(harness, label, text);
+    }
+    add_custom_field(harness, "Email", "Support contact", "it@example.com");
+    add_custom_field(harness, "Date", "Audit date", "2027-01-15");
+    harness.get_by_label("Name").scroll_to_me();
+    harness.run();
+    assert!(harness.query_by_label("Wi-Fi join code").is_some());
+    save_render(harness, output_dir, &format!("vault-new-wifi-{theme_name}"));
     harness.get_by_label("Cancel").click();
     harness.run();
 }

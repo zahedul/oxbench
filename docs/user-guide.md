@@ -183,6 +183,8 @@ filled before **Save to vault** (or ⌘S / Ctrl+S) works.
 - **SSH keys** keep the private key hidden except its first and last lines; click it or the eye
   to see and edit it, or **Import file** to load one. An OpenSSH private key fills in its key
   type and public key by itself, even when it has a passphrase.
+- **Wi-Fi networks** show a QR code beside the fields as you type; a phone that scans it joins
+  the network. They have no environment.
 - **Secure notes** have a title and a Markdown note. The toolbar makes the selection bold,
   italic or code, or turns the selected lines into a bulleted or numbered list.
 - Databases show a connection string built from the fields, with the password masked. Copying it
