@@ -26,7 +26,6 @@ iana-time-zone = "0.1.65"
 ipnet = "2.12.2"
 jsonschema = { version = "0.61.2", default-features = false, features = ["arbitrary-precision", "idna"] }
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
-keyring = "4.2.0"
 md-5 = "0.11.0"
 p256 = "0.14.0"
 p384 = "0.14.0"

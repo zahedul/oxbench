@@ -10,7 +10,7 @@ update check.
 - [Settings](#settings)
 - [The tools](#the-tools)
 - [The Vault](#the-vault)
-- [Saved Clips and your keychain](#saved-clips-and-your-keychain)
+- [Saved Clips](#saved-clips)
 - [Where your data lives](#where-your-data-lives)
 - [Troubleshooting](#troubleshooting)
 
@@ -134,8 +134,8 @@ fingerprint. Copy each, or download it as a file that only you can read.
 **Vault.** Logins, API keys, SSH keys, databases, cloud accounts, `.env` files, certificates,
 Wi-Fi networks and secure notes, locked with a password only you know. See [below](#the-vault).
 
-**Saved Clips.** Keeps things someone sent you, such as a password, a token or a link, so you
-can find them later. See [below](#saved-clips-and-your-keychain).
+**Saved Clips.** Keeps things someone sent you, such as a token, a link or a note, so you can
+find them later. See [below](#saved-clips).
 
 ### Generators
 
@@ -239,7 +239,7 @@ a field, though, is held by the window toolkit and may stay in memory until that
 reused. Nothing writes it to disk, but software that can read Oxbench's memory while it runs
 could find it. Lock the vault and quit Oxbench on a computer you don't trust.
 
-## Saved Clips and your keychain
+## Saved Clips
 
 Save a clip in either of two ways:
 - Press ⌃⌘V in any app to save what's on your clipboard.
@@ -250,40 +250,34 @@ rename it. Clips that look like passwords or tokens are hidden until you click *
 you can hide any clip with **Hide as secret**. **Search** finds clips by label, and by content
 for clips that aren't hidden.
 
-**How clips are kept.** All clips live in one file encrypted with AES-256-GCM. The encryption
-key is stored in your system keychain: macOS Keychain, Windows Credential Manager, or the
-Secret Service (GNOME Keyring, KWallet) on Linux. Clips are never written in plain text and
-never leave your computer.
+**How clips are kept.** All clips live in one file, `saved-clips.json`, that only your user
+account can read. They never leave your computer, but they are **not encrypted**: anyone who
+can sign in as you, or a backup of your home folder, can read them, hidden clips included.
+Keep passwords and keys in the [Vault](#the-vault), which is encrypted with your master
+password.
 
-**The keychain prompt (macOS).** The first time Oxbench reads its key, macOS may ask for your
-login password. Choose **Always Allow** so it doesn't ask every time. If you choose Deny,
-Saved Clips can't open until you allow it.
+Older versions encrypted clips with a key in the system keychain, in `saved-clips.vault`. This
+version doesn't read that file. Oxbench leaves it in place, so you can delete it and the
+"Oxbench Saved Clips" keychain entry yourself.
 
 ## Where your data lives
 
 | What | Where |
 |---|---|
 | Favorites, recent tools, settings, theme | `app.ron` in Oxbench's data folder |
-| Saved clips (encrypted) | `saved-clips.vault` in the same folder |
-| The clips' key | Your system keychain, under "Oxbench Saved Clips" |
+| Saved clips (not encrypted) | `saved-clips.json` in the same folder |
 | Vault (encrypted) | `vault.oxv`, and the previous save as `vault.oxv.bak`, in the same folder |
 
 The data folder is `~/Library/Application Support/Oxbench` on macOS,
 `%APPDATA%\Oxbench\data` on Windows and `~/.local/share/oxbench` on Linux.
 
-To start over, quit Oxbench and delete that folder. If you delete the folder, also delete the
-"Oxbench Saved Clips" keychain entry. If you delete only the keychain entry, the clips file
-can't be read any more. Deleting the folder also deletes the vault: keep a copy of
-`vault.oxv` if you want to keep it.
+To start over, quit Oxbench and delete that folder. Deleting the folder also deletes the
+vault: keep a copy of `vault.oxv` if you want to keep it.
 
 ## Troubleshooting
 
 **macOS says Oxbench can't be opened.** Builds that aren't notarised are blocked the first
 time. Open System Settings → Privacy & Security and click **Open Anyway**.
-
-**The keychain keeps asking for my password.** Choose **Always Allow**, not **Allow**.
-Development builds change their signature each time they're rebuilt, so macOS asks once again
-after every rebuild.
 
 **A global shortcut does nothing.** Check that **Global shortcuts** is on in Settings. Another
 app may already use the same keys. On Linux under Wayland, global shortcuts aren't available.

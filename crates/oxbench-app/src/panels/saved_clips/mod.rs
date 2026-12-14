@@ -1,9 +1,8 @@
-//! Saved Clips: keep what someone sent you (a password, a token, a link), encrypted under a key
-//! in the system keychain, with a label to find it by. The global shortcut saves the clipboard from any app.
+//! Saved Clips: keep what someone sent you (a token, a link, a note) with a label to find it
+//! by. The global shortcut saves the clipboard from any app. Clips are stored unencrypted in a
+//! file only the user's account can read; the Vault is for secrets that need encryption.
 
-mod file_vault;
-#[cfg(not(test))]
-mod keychain;
+mod clip_file;
 #[cfg(test)]
 mod tests;
 mod vault;
@@ -39,13 +38,6 @@ const DRAFT_ROWS: usize = 5;
 const MASK: &str = "••••••••••••••••";
 /// Where captures from the global shortcut wait until the tool's next frame.
 const CAPTURE_QUEUE: &str = "saved_clips_captures";
-
-#[cfg(target_os = "macos")]
-const STORE_NAME: &str = "macOS Keychain";
-#[cfg(target_os = "windows")]
-const STORE_NAME: &str = "Windows Credential Manager";
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-const STORE_NAME: &str = "system keyring";
 
 /// Reads the clipboard as text, explaining when there is none.
 pub fn read_clipboard_text() -> Result<String, String> {
@@ -126,10 +118,10 @@ impl Default for SavedClips {
     }
 }
 
-/// Tests never touch the real keychain.
+/// Tests never touch the real data folder.
 #[cfg(not(test))]
 fn default_vault() -> Box<dyn ClipVault> {
-    Box::new(vault::open_system_vault())
+    Box::new(clip_file::open_clip_file())
 }
 
 #[cfg(test)]
@@ -333,10 +325,10 @@ impl SavedClips {
             self.show_notices(ui);
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(format!(
-                    "Encrypted on this device with a key kept in your {STORE_NAME}. Nothing \
-                     leaves this device."
-                ))
+                egui::RichText::new(
+                    "Kept on this device, readable only by your user account, but not \
+                     encrypted. Put passwords in the Vault.",
+                )
                 .size(12.0)
                 .color(palette.text_faint),
             );
@@ -350,7 +342,7 @@ impl SavedClips {
                 egui::TextEdit::multiline(&mut self.draft_text)
                     .id_salt("saved_clips_draft")
                     .font(egui::TextStyle::Monospace)
-                    .hint_text("A password, token, link or note")
+                    .hint_text("A token, link or note")
                     .desired_rows(DRAFT_ROWS)
                     .desired_width(f32::INFINITY),
             )
@@ -441,7 +433,7 @@ impl SavedClips {
         if matches!(self.load_state, LoadState::Loading) && self.clips.is_empty() {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.weak(format!("Opening your {STORE_NAME}…"));
+                ui.weak("Opening saved clips…");
             });
             return None;
         }

@@ -213,7 +213,7 @@ impl ToolId {
             ToolId::SavedClips => (
                 "Saved Clips",
                 Category::Security,
-                "Keep passwords, tokens and links someone sent you",
+                "Keep tokens, links and notes someone sent you",
                 &[
                     "clipboard",
                     "clip",
@@ -226,7 +226,6 @@ impl ToolId {
                     "link",
                     "url",
                     "snippet",
-                    "keychain",
                 ],
             ),
             ToolId::Vault => (

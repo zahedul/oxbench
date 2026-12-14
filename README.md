@@ -35,7 +35,7 @@
 | | |
 |---|---|
 | **Offline** | Every tool runs on your device. No accounts, no telemetry, no tool makes a network call. |
-| **Private** | The Vault and Saved Clips are encrypted with AES-256-GCM; copied secrets clear themselves from the clipboard. |
+| **Private** | The Vault is encrypted with AES-256-GCM, Saved Clips stay in a file only you can read, and copied secrets clear themselves from the clipboard. |
 | **Native** | A Rust desktop app with no browser engine inside, built on egui. |
 | **Keyboard first** | ⌘K finds any tool, ⌘1 to ⌘9 open your favorites, and a global shortcut brings Oxbench forward from any app. |
 | **Two themes** | Warm light paper with a green accent, or near-black with an orange one. |
@@ -142,9 +142,8 @@ One crate, `crates/oxbench-app`, with four folders under `src/`:
 - **Global shortcut**: ⇧⌘Space on macOS, Ctrl+Alt+Space on Windows and Linux (X11), brings
   Oxbench to the front from any app.
 - **Save the clipboard**: ⌃⌘V on macOS, Ctrl+Alt+V on Windows and Linux (X11), saves what you
-  just copied to Saved Clips. Clips are kept in one AES-256-GCM encrypted file whose key lives
-  in the system keychain (macOS Keychain, Windows Credential Manager, or the Secret Service on
-  Linux), so they are never stored in plain text.
+  just copied to Saved Clips. Clips are kept in one file that only your user account can read.
+  They aren't encrypted, so no keychain prompt appears; keep passwords in the Vault.
 - **Menu bar icon** (system tray on Windows) with a menu to open any tool. Not on Linux.
 - **Update check**: at launch, asks GitHub for the latest release and links to it when newer.
   Nothing is downloaded or installed automatically.
