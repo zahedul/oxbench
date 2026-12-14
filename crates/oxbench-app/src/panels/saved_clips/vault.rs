@@ -1,14 +1,11 @@
-//! Where saved clips live, reached from a background thread so a keychain permission prompt
-//! never freezes the window.
+//! Where saved clips live, reached from a background thread so a slow disk never freezes the
+//! window.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
-
-#[cfg(not(test))]
-pub use super::keychain::open_system_vault;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clip {

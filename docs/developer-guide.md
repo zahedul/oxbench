@@ -17,8 +17,8 @@ the app, see the [user guide](user-guide.md).
 
 ## Setup
 
-You need a stable Rust toolchain (edition 2024). On Linux, also install the GTK, X11 and
-Secret Service development packages that `tray-icon`, `global-hotkey` and `keyring` need. The CI
+You need a stable Rust toolchain (edition 2024). On Linux, also install the GTK and X11
+development packages that `tray-icon` and `global-hotkey` need. The CI
 workflow in `.github/workflows/` lists the exact `apt` packages.
 
 ```sh
@@ -150,19 +150,17 @@ previous result with a spinner while a new one runs.
 
 ## Saved Clips storage
 
-`panels/saved_clips/` keeps clips in `saved-clips.vault` in the eframe storage folder:
+`panels/saved_clips/` keeps clips in `saved-clips.json` in the eframe storage folder:
 
-- `file_vault.rs` (`FileVault`): the file is `OXCLIPS1` + a 12-byte nonce + AES-256-GCM
-  ciphertext of the JSON clip list. Every save uses a new nonce, writes a temporary file
-  owner-only (0600), then renames it over the old file.
-- `keychain.rs` (`KeyringKey`): the 32-byte key, kept in the system keychain (service "Oxbench
-  Saved Clips", account "encryption-key") and created on first use. This is the only keychain
-  item, so macOS asks at most once per build.
-- `vault.rs`: the `ClipVault` trait and a worker thread, so keychain prompts never block the UI.
+- `clip_file.rs` (`ClipFile`): the JSON list of clips, unencrypted by design. Every save
+  writes a temporary file owner-only (0600), then renames it over the old file.
+- `vault.rs`: the `ClipVault` trait and a worker thread, so file access never blocks the UI.
   Tests use `MemoryVault`.
 
-If the file can't be decrypted (wrong key, damaged file), loading reports it and saving is
-refused, so a bad key can never overwrite good data. Never log clip contents.
+Oxbench uses no system keychain. Secrets that need encryption belong in the Vault, so don't add
+encryption back here. The old encrypted `saved-clips.vault` from earlier versions is not read or
+deleted. If the file can't be read (damaged JSON), loading reports it and saving is refused, so
+a bad file is never overwritten. Never log clip contents.
 
 ## Vault storage
 
