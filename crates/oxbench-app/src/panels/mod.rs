@@ -4,6 +4,7 @@
 mod bcrypt;
 mod cidr;
 mod epoch;
+pub mod handoff;
 mod hash;
 pub mod home;
 mod id_generator;

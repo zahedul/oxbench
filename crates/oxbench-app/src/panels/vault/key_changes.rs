@@ -2,8 +2,6 @@
 //! backup and switch auto-lock. Key changes are made in memory first and written only once
 //! they are complete, so a wrong password or a cancelled step leaves the file as it was.
 
-use std::time::Instant;
-
 use eframe::egui;
 
 use super::settings::{PendingKeys, SettingsAction, minutes_text};
@@ -237,7 +235,7 @@ impl VaultTool {
             Ok(()) => (StatusTone::Success, message.to_owned()),
             Err(error) => (StatusTone::Error, error),
         });
-        self.last_activity = Instant::now();
+        self.idle_clock.reset();
     }
 
     fn set_auto_lock_minutes(&mut self, minutes: u32) {
@@ -253,6 +251,6 @@ impl VaultTool {
             Ok(()) => (StatusTone::Success, message),
             Err(error) => (StatusTone::Error, error),
         });
-        self.last_activity = Instant::now();
+        self.idle_clock.reset();
     }
 }

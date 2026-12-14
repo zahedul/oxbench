@@ -19,6 +19,7 @@ use crate::components::pill::{PillTone, show_tone_pill};
 use crate::components::search_field::show_search_field;
 use crate::components::section_title::show_section_title;
 use crate::components::status::{StatusTone, show_status};
+use crate::panels::handoff::ClipForVault;
 use crate::panels::markdown::PreviewState;
 use crate::style::fonts::{Weight, icon_font, mono_font, text_font};
 use crate::style::icons;
@@ -51,6 +52,8 @@ pub struct Browser {
     /// Items added since the vault was opened, marked "New" in the list.
     added: HashSet<String>,
     saved_toast: Option<SavedToast>,
+    /// The Saved Clips clip the open draft came from, deleted there once the draft is saved.
+    moving_clip: Option<String>,
     /// In a narrow window, whether the selected item's details replace the list.
     is_detail_open: bool,
 }
@@ -65,12 +68,32 @@ struct SavedToast {
 }
 
 /// What the browser did this frame, for the tool to save and report.
+impl Browser {
+    /// A new secure note holding the clip, with the clip's label as its title.
+    pub(super) fn open_clip_draft(&mut self, clip: ClipForVault) {
+        let mut draft = Draft::new_entry(EntryKind::SecureNote);
+        draft.entry.name = clip.label;
+        if let Some(note) = draft
+            .entry
+            .fields
+            .iter_mut()
+            .find(|field| field.label == "Note")
+        {
+            note.value = clip.text;
+        }
+        self.draft = Some(draft);
+        self.moving_clip = Some(clip.clip_id);
+    }
+}
+
 #[derive(Default)]
 pub struct BrowserOutcome {
     pub is_changed: bool,
     pub message: Option<String>,
     pub wants_lock: bool,
     pub open_settings: Option<Section>,
+    /// A clip now saved in the vault, to delete from Saved Clips once the vault file is written.
+    pub moved_clip: Option<String>,
 }
 
 pub fn show_browser(
@@ -740,6 +763,17 @@ fn show_editor_page(ui: &mut egui::Ui, session: &mut Session, outcome: &mut Brow
         Some(EditorAction::Save(entry)) => {
             let id = entry.id.clone();
             let name = entry.name.clone();
+            if let Some(clip_id) = session.browser.moving_clip.take() {
+                // No Undo: the clip is gone from Saved Clips, so undoing would lose it.
+                outcome.moved_clip = Some(clip_id);
+                outcome.message = Some(format!("Moved \"{name}\" from Saved Clips."));
+                session.contents.entries.push(entry);
+                session.browser.added.insert(id.clone());
+                session.browser.selected = Some(id);
+                session.browser.draft = None;
+                outcome.is_changed = true;
+                return;
+            }
             let previous = if let Some(saved) = session.contents.find_mut(&id) {
                 Some(std::mem::replace(saved, entry))
             } else {
@@ -775,7 +809,10 @@ fn show_editor_page(ui: &mut egui::Ui, session: &mut Session, outcome: &mut Brow
                 "Copied {what}. It is cleared from the clipboard after 30 seconds."
             ));
         }
-        Some(EditorAction::Cancel) => session.browser.draft = None,
+        Some(EditorAction::Cancel) => {
+            session.browser.draft = None;
+            session.browser.moving_clip = None;
+        }
         None => {}
     }
 }

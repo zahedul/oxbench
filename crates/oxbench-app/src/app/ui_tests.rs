@@ -72,6 +72,33 @@ fn the_toolbar_star_toggles_the_favorite() {
     harness.get_by_label("Remove from favorites");
 }
 
+/// Saved Clips loads on its own thread, so a plain `run` can end before the load's repaint arrives.
+fn open_saved_clips_and_wait_for_the_load(harness: &mut Harness<'_, OxbenchApp>) {
+    harness.state_mut().workspace.open_tool(ToolId::SavedClips);
+    for _ in 0..1000 {
+        harness.step();
+        if harness.query_by_label("Opening saved clips…").is_none() {
+            harness.run();
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("Saved Clips did not finish loading within 10 seconds");
+}
+
+#[test]
+fn move_to_vault_on_a_clip_opens_the_vault() {
+    let mut harness = launch();
+    open_saved_clips_and_wait_for_the_load(&mut harness);
+    queue_capture(&harness.ctx, Ok("Deploy notes for Friday".to_owned()));
+    harness.run();
+    harness.get_by_label("Done").click();
+    harness.run();
+    harness.get_by_label_contains("to the Vault").click();
+    harness.run();
+    assert_eq!(active_tool(&harness), Some(ToolId::Vault));
+}
+
 #[test]
 fn command_palette_opens_the_chosen_tool() {
     let mut harness = launch();

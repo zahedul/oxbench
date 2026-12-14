@@ -10,8 +10,10 @@ use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::{Screen, VaultTool};
 use crate::backend::tasks::step_until;
+use crate::backend::vault::entries::EntryKind;
 use crate::backend::vault::sealed::KdfCost;
 use crate::backend::vault::store::VaultStore;
+use crate::panels::handoff::{ClipForVault, send_clip_to_vault, take_moved_clips};
 use crate::panels::tool::Tool;
 use crate::style::install_style;
 use crate::test_support::plain_password;
@@ -201,6 +203,19 @@ fn the_vault_locks_itself_when_idle() {
     let mut harness = open_vault_tool(&folder, Duration::from_millis(200));
     create_vault(&mut harness);
     std::thread::sleep(Duration::from_millis(300));
+    harness.run();
+    harness.get_by_label("Vault is locked");
+    harness.get_by_label_contains("without use");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn input_after_the_idle_time_does_not_keep_the_vault_open() {
+    let folder = temp_folder("idle-input");
+    let mut harness = open_vault_tool(&folder, Duration::from_millis(200));
+    create_vault(&mut harness);
+    std::thread::sleep(Duration::from_millis(300));
+    harness.event(egui::Event::PointerMoved(egui::pos2(40.0, 40.0)));
     harness.run();
     harness.get_by_label("Vault is locked");
     harness.get_by_label_contains("without use");
@@ -528,5 +543,74 @@ fn cancelling_a_password_and_key_change_keeps_both() {
     assert!(unlocks_with_recovery_key(&folder, &old_key));
     let file = std::fs::read(folder.join("vault.oxv")).unwrap();
     assert!(crate::backend::vault::sealed::UnlockedVault::unlock(&file, PASSWORD).is_ok());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+fn send_clip(harness: &Harness<'_, VaultTool>) {
+    send_clip_to_vault(
+        &harness.ctx,
+        ClipForVault {
+            clip_id: "clip-1".to_owned(),
+            label: "Staging token".to_owned(),
+            text: "tok_staging_value".to_owned(),
+        },
+    );
+}
+
+#[test]
+fn a_clip_waits_for_unlock_then_saves_as_a_secure_note() {
+    let folder = temp_folder("clip-move");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::L);
+    harness.run();
+    send_clip(&harness);
+    harness.run();
+    harness.get_by_label("Vault is locked");
+
+    type_into(&mut harness, "Master password", PASSWORD);
+    harness
+        .get_by_role_and_label(Role::Button, "Unlock vault")
+        .click();
+    step_until(&mut harness, is_unlocked);
+    harness.run();
+    let draft = session(&mut harness).browser.draft.as_ref().unwrap();
+    assert_eq!(draft.entry.kind, EntryKind::SecureNote);
+    assert_eq!(draft.entry.name, "Staging token");
+    assert_eq!(draft.entry.field("Note"), Some("tok_staging_value"));
+    assert!(
+        take_moved_clips(&harness.ctx).is_empty(),
+        "not moved before saving"
+    );
+
+    harness.get_by_label_contains("Save to vault").click();
+    harness.run();
+    assert_eq!(take_moved_clips(&harness.ctx), ["clip-1"]);
+    harness.get_by_label_contains("Moved \"Staging token\" from Saved Clips.");
+    let entries = &session(&mut harness).contents.entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].field("Note"), Some("tok_staging_value"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn cancelling_a_moved_clip_keeps_it_in_saved_clips() {
+    let folder = temp_folder("clip-cancel");
+    let mut harness = open_vault_tool(&folder, Duration::from_secs(300));
+    create_vault(&mut harness);
+    send_clip(&harness);
+    send_clip(&harness);
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Cancel")
+        .click();
+    harness.run();
+    harness.run();
+    assert!(
+        session(&mut harness).browser.draft.is_none(),
+        "the same clip sent twice opens once"
+    );
+    assert_eq!(take_moved_clips(&harness.ctx), Vec::<String>::new());
+    assert_eq!(session(&mut harness).contents.entries.len(), 0);
     std::fs::remove_dir_all(&folder).unwrap();
 }

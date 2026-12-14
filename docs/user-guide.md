@@ -212,7 +212,7 @@ for a few seconds, which puts the item back as it was (or removes it, if it was 
   **Also create a new recovery key**.
 - **Auto-lock** turns locking on or off, and sets how long the vault waits without use: 1, 5
   (the default), 15 or 30 minutes, or an hour. With it on, the vault also locks when the window
-  loses focus.
+  loses focus and when the computer sleeps.
 - **Recovery key** makes a new key after asking for your password. The new key is shown once and
   only replaces the old one after you type back its last 4 characters; **Cancel** keeps the old
   password and key.
@@ -223,8 +223,8 @@ for a few seconds, which puts the item back as it was (or removes it, if it was 
 unless you have copied something else by then.
 
 **Locking.** Click **Lock now** or press ⌘L. With auto-lock on, the vault also locks after the
-time you chose (5 minutes unless you changed it) and as soon as you switch to another app. While it's locked, nothing in it
-can be read, even by Oxbench.
+time you chose (5 minutes unless you changed it), as soon as you switch to another app, and
+while the computer sleeps. While it's locked, nothing in it can be read, even by Oxbench.
 
 **Forgot the password?** On the lock screen click **Use recovery key**, type the 24-character key
 (any case, with or without dashes) and choose a new password.
@@ -249,6 +249,11 @@ Oxbench guesses what each clip is (**URL**, **Secret** or **Text**) and suggests
 rename it. Clips that look like passwords or tokens are hidden until you click **Show**, and
 you can hide any clip with **Hide as secret**. **Search** finds clips by label, and by content
 for clips that aren't hidden.
+
+**Move to Vault** puts a clip in the Vault, where it's encrypted. The Vault opens with a new
+secure note holding the clip, titled with its label; unlock it first if it's locked. Click
+**Save to vault** and the clip is deleted from Saved Clips. If you cancel instead, the clip
+stays where it was.
 
 **How clips are kept.** All clips live in one file, `saved-clips.json`, that only your user
 account can read. They never leave your computer, but they are **not encrypted**: anyone who

@@ -22,6 +22,7 @@ use crate::components::form::show_row_label;
 use crate::components::icon_button::{primary_button, show_icon_button, show_small_button};
 use crate::components::section_title::show_section_title;
 use crate::components::status::{StatusTone, show_status};
+use crate::panels::handoff::{ClipForVault, send_clip_to_vault, take_moved_clips};
 use crate::panels::tool::Tool;
 use crate::style::fonts::{Weight, mono_font};
 use crate::style::icons;
@@ -90,6 +91,7 @@ enum RowAction {
     AskDelete(String),
     ConfirmDelete(String),
     CancelDelete,
+    MoveToVault(String),
 }
 
 pub struct SavedClips {
@@ -260,20 +262,45 @@ impl SavedClips {
         }
     }
 
-    fn delete_clip(&mut self, id: &str) {
+    /// Removes the clip and returns its label.
+    fn delete_clip(&mut self, id: &str) -> Option<String> {
         self.deleting = None;
-        let Some(position) = self.clips.iter().position(|clip| clip.id == id) else {
-            return;
-        };
+        let position = self.clips.iter().position(|clip| clip.id == id)?;
         let clip = self.clips.remove(position);
         self.revealed.remove(id);
-        self.notice = Some((StatusTone::Neutral, format!("Deleted “{}”.", clip.label)));
         if let Some(worker) = &self.worker {
             worker.delete(clip.id);
         }
+        Some(clip.label)
     }
 
-    fn apply(&mut self, action: RowAction) {
+    /// The clip stays until the vault has saved it, so cancelling there loses nothing.
+    fn move_to_vault(&self, ctx: &egui::Context, id: &str) {
+        let Some(clip) = self.clips.iter().find(|clip| clip.id == id) else {
+            return;
+        };
+        send_clip_to_vault(
+            ctx,
+            ClipForVault {
+                clip_id: clip.id.clone(),
+                label: clip.label.clone(),
+                text: clip.text.clone(),
+            },
+        );
+    }
+
+    fn delete_moved_clips(&mut self, ctx: &egui::Context) {
+        for id in take_moved_clips(ctx) {
+            if let Some(label) = self.delete_clip(&id) {
+                self.notice = Some((
+                    StatusTone::Success,
+                    format!("Moved “{label}” to the vault and deleted it here."),
+                ));
+            }
+        }
+    }
+
+    fn apply(&mut self, ctx: &egui::Context, action: RowAction) {
         match action {
             RowAction::ToggleReveal(id) => {
                 if !self.revealed.remove(&id) {
@@ -287,8 +314,13 @@ impl SavedClips {
                 self.editing = None;
                 self.deleting = Some(id);
             }
-            RowAction::ConfirmDelete(id) => self.delete_clip(&id),
+            RowAction::ConfirmDelete(id) => {
+                if let Some(label) = self.delete_clip(&id) {
+                    self.notice = Some((StatusTone::Neutral, format!("Deleted “{label}”.")));
+                }
+            }
             RowAction::CancelDelete => self.deleting = None,
+            RowAction::MoveToVault(id) => self.move_to_vault(ctx, &id),
         }
     }
 
@@ -425,7 +457,7 @@ impl SavedClips {
             action = self.show_clip_rows(ui, now);
         });
         if let Some(action) = action {
-            self.apply(action);
+            self.apply(ui.ctx(), action);
         }
     }
 
@@ -465,6 +497,11 @@ impl SavedClips {
 }
 
 impl Tool for SavedClips {
+    fn background(&mut self, ctx: &egui::Context) {
+        self.handle_replies();
+        self.delete_moved_clips(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui) {
         self.start_worker(ui.ctx());
         self.handle_replies();
@@ -554,6 +591,10 @@ fn show_row_buttons(ui: &mut egui::Ui, row: &ClipRow<'_>) -> Option<RowAction> {
     }
     if show_small_button(ui, "Rename", &format!("Rename {}", clip.label), true).clicked() {
         action = Some(RowAction::StartEdit(clip.id.clone()));
+    }
+    let move_hint = format!("Move {} to the Vault", clip.label);
+    if show_small_button(ui, "Move to Vault", &move_hint, true).clicked() {
+        action = Some(RowAction::MoveToVault(clip.id.clone()));
     }
     if clip.is_secret {
         let (icon, verb) = if row.is_revealed {

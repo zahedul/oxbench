@@ -8,6 +8,7 @@ mod custom_fields;
 mod detail;
 mod editor;
 mod env_table;
+mod idle;
 mod key_changes;
 mod lock_screens;
 mod note_editor;
@@ -17,7 +18,12 @@ mod setup_wizard;
 #[cfg(test)]
 mod tests;
 
-use std::time::{Duration, Instant};
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use idle::IdleClock;
+
+use crate::panels::handoff::{ClipForVault, report_clip_moved, take_clips_for_vault};
 
 use eframe::egui;
 
@@ -80,8 +86,10 @@ pub struct VaultTool {
     idle_limit_override: Option<Duration>,
     screen: Screen,
     job: JobSlot<KeyJob>,
-    last_activity: Instant,
+    idle_clock: IdleClock,
     notice: Option<(StatusTone, String)>,
+    /// Clips sent from Saved Clips, opened one at a time as new secure notes once unlocked.
+    waiting_clips: VecDeque<ClipForVault>,
 }
 
 /// Where the vault file lives. Tests use a folder of their own, never the real one.
@@ -115,7 +123,8 @@ impl VaultTool {
             idle_limit_override,
             screen,
             job: JobSlot::default(),
-            last_activity: Instant::now(),
+            idle_clock: IdleClock::new(),
+            waiting_clips: VecDeque::new(),
             notice,
         }
     }
@@ -285,7 +294,7 @@ impl VaultTool {
             StatusTone::Success,
             "Your vault is ready. Add your first item with + New item.".to_owned(),
         ));
-        self.last_activity = Instant::now();
+        self.idle_clock.reset();
         self.screen = Screen::Unlocked(session);
     }
 
@@ -314,7 +323,7 @@ impl VaultTool {
                 "Password reset. Use the new one from now on.".to_owned(),
             ));
         }
-        self.last_activity = Instant::now();
+        self.idle_clock.reset();
         self.screen = Screen::Unlocked(session);
     }
 
@@ -322,6 +331,26 @@ impl VaultTool {
     fn lock(&mut self, notice: Option<(StatusTone, String)>) {
         self.screen = Screen::Locked(UnlockForm::default());
         self.notice = notice;
+    }
+
+    /// Starts a secure note from the next clip, unless the vault is locked or busy with a page.
+    fn open_waiting_clip(&mut self, ctx: &egui::Context) {
+        for clip in take_clips_for_vault(ctx) {
+            let is_waiting = self.waiting_clips.iter().any(|w| w.clip_id == clip.clip_id);
+            if !is_waiting {
+                self.waiting_clips.push_back(clip);
+            }
+        }
+        let Screen::Unlocked(session) = &mut self.screen else {
+            return;
+        };
+        if session.settings.is_some() || session.browser.draft.is_some() {
+            return;
+        }
+        if let Some(clip) = self.waiting_clips.pop_front() {
+            session.browser.open_clip_draft(clip);
+            self.notice = None;
+        }
     }
 
     fn lock_when_idle(&mut self, ui: &egui::Ui) {
@@ -345,13 +374,17 @@ impl VaultTool {
             )));
             return;
         }
-        let is_active =
-            ui.input(|input| !input.events.is_empty() || input.pointer.delta() != egui::Vec2::ZERO);
-        if is_active {
-            self.last_activity = Instant::now();
+        // Checked before this frame's input counts as use: the first mouse move after waking
+        // must not keep a vault open that should already have locked.
+        let idle = self.idle_clock.idle();
+        if idle.has_slept {
+            self.lock(Some((
+                StatusTone::Neutral,
+                "Locked while the computer was asleep.".to_owned(),
+            )));
+            return;
         }
-        let idle = self.last_activity.elapsed();
-        if idle >= idle_limit {
+        if idle.elapsed >= idle_limit {
             let minutes = idle_limit.as_secs() / 60;
             let unit = if minutes == 1 { "minute" } else { "minutes" };
             self.lock(Some((
@@ -360,9 +393,14 @@ impl VaultTool {
             )));
             return;
         }
+        let is_active =
+            ui.input(|input| !input.events.is_empty() || input.pointer.delta() != egui::Vec2::ZERO);
+        if is_active {
+            self.idle_clock.reset();
+        }
         // Wakes the window when the time is up, so an open vault doesn't stay on screen.
         ui.ctx()
-            .request_repaint_after(idle_limit.saturating_sub(idle));
+            .request_repaint_after(idle_limit.saturating_sub(idle.elapsed));
     }
 }
 
@@ -385,6 +423,7 @@ impl Tool for VaultTool {
             self.lock(None);
         }
         let ctx = ui.ctx().clone();
+        self.open_waiting_clip(&ctx);
         let is_working = self.is_working();
         match &mut self.screen {
             Screen::Setup(form) => {
@@ -457,9 +496,14 @@ impl Tool for VaultTool {
                 }
                 if outcome.is_changed {
                     self.notice = match save_session(&self.store, session) {
-                        Ok(()) => outcome
-                            .message
-                            .map(|message| (StatusTone::Success, message)),
+                        Ok(()) => {
+                            if let Some(clip_id) = outcome.moved_clip {
+                                report_clip_moved(&ctx, clip_id);
+                            }
+                            outcome
+                                .message
+                                .map(|message| (StatusTone::Success, message))
+                        }
                         Err(error) => Some((StatusTone::Error, error)),
                     };
                 } else if let Some(message) = outcome.message {

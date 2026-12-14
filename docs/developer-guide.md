@@ -156,6 +156,11 @@ previous result with a spinner while a new one runs.
   writes a temporary file owner-only (0600), then renames it over the old file.
 - `vault.rs`: the `ClipVault` trait and a worker thread, so file access never blocks the UI.
   Tests use `MemoryVault`.
+- **Move to Vault** goes through `panels/handoff.rs`: Saved Clips queues a `ClipForVault` in the
+  egui context and asks the app to open the Vault. The Vault opens it as a new secure note once
+  unlocked. Only after the vault file is written does it report the clip as moved, and Saved
+  Clips deletes it from `Tool::background`, which runs every frame even when the tool isn't
+  shown.
 
 Oxbench uses no system keychain. Secrets that need encryption belong in the Vault, so don't add
 encryption back here. The old encrypted `saved-clips.vault` from earlier versions is not read or
@@ -188,6 +193,11 @@ a bad file is never overwritten. Never log clip contents.
 - An SSH key's public key and type are read from its OpenSSH private key with
   `backend::keypair::read_openssh_public`; the public half is stored unencrypted in that format,
   so no passphrase is needed.
+
+Auto-lock measures idle time with `idle::IdleClock`, the longer of a monotonic clock and the
+wall clock, because the monotonic clock stops while macOS sleeps. A wall-clock jump of 30 seconds
+or more beyond it means the computer slept, which locks the vault. Idle time is checked before a
+frame's input counts as use, so the first mouse move after the limit can't keep the vault open.
 
 Key derivation runs on a `JobSlot`, so unlocking never blocks the UI. Keys and decrypted
 contents are zeroized when dropped. Never log item contents.

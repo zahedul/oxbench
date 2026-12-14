@@ -9,6 +9,8 @@ use super::vault::{Clip, MemoryVault};
 use super::{SavedClips, queue_capture};
 use crate::backend::clock::Clock;
 use crate::backend::tasks::step_until;
+use crate::panels::handoff::{report_clip_moved, take_clips_for_vault, take_tool_requests};
+use crate::panels::registry::ToolId;
 use crate::panels::tool::Tool;
 use crate::style::install_style;
 
@@ -24,7 +26,13 @@ fn open_with(vault: &MemoryVault) -> Harness<'static, SavedClips> {
     let mut harness = Harness::builder()
         .with_context_setup(install_style)
         .with_size(egui::vec2(1100.0, 900.0))
-        .build_ui_state(|ui, tool: &mut SavedClips| tool.ui(ui), tool);
+        .build_ui_state(
+            |ui, tool: &mut SavedClips| {
+                tool.ui(ui);
+                tool.background(ui.ctx());
+            },
+            tool,
+        );
     harness.step();
     step_until(&mut harness, |tool| !tool.is_loading());
     harness
@@ -192,4 +200,31 @@ fn delete_asks_first_then_removes_from_the_vault() {
     harness.run();
     wait_until_stored(&mut harness, &vault, 0);
     harness.get_by_label("Deleted “Note”.");
+}
+
+#[test]
+fn a_clip_moved_to_the_vault_is_deleted_only_once_the_vault_saved_it() {
+    let vault = MemoryVault::default();
+    vault
+        .clips
+        .lock()
+        .unwrap()
+        .push(stored_clip("Staging token", SAMPLE_TOKEN, true, NOW));
+    let mut harness = open_with(&vault);
+    harness
+        .get_by_label("Move Staging token to the Vault")
+        .click();
+    harness.run();
+    let sent = take_clips_for_vault(&harness.ctx);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].label, "Staging token");
+    assert_eq!(sent[0].text, SAMPLE_TOKEN);
+    assert_eq!(take_tool_requests(&harness.ctx), [ToolId::Vault]);
+    harness.get_by_label("1 clip");
+
+    report_clip_moved(&harness.ctx, sent[0].clip_id.clone());
+    harness.run();
+    wait_until_stored(&mut harness, &vault, 0);
+    harness.get_by_label("0 clips");
+    harness.get_by_label_contains("Moved “Staging token” to the vault");
 }
