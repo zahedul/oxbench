@@ -73,6 +73,20 @@ fn the_toolbar_star_toggles_the_favorite() {
 }
 
 #[test]
+fn move_to_vault_on_a_clip_opens_the_vault() {
+    let mut harness = launch();
+    harness.state_mut().workspace.open_tool(ToolId::SavedClips);
+    harness.run();
+    queue_capture(&harness.ctx, Ok("Deploy notes for Friday".to_owned()));
+    harness.run();
+    harness.get_by_label("Done").click();
+    harness.run();
+    harness.get_by_label_contains("to the Vault").click();
+    harness.run();
+    assert_eq!(active_tool(&harness), Some(ToolId::Vault));
+}
+
+#[test]
 fn command_palette_opens_the_chosen_tool() {
     let mut harness = launch();
     harness.key_press_modifiers(Modifiers::COMMAND, Key::K);

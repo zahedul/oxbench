@@ -15,6 +15,7 @@ use crate::components::settings_menu::{SettingsView, show_release_link};
 use crate::components::sidebar::{SidebarMode, show_sidebar};
 use crate::components::top_bar::{TopBarView, show_top_bar};
 use crate::panels::create_tool;
+use crate::panels::handoff::take_tool_requests;
 use crate::panels::home::show_home;
 use crate::panels::registry::{ToolId, step_tool};
 use crate::panels::saved_clips::{queue_capture, read_clipboard_text};
@@ -316,6 +317,14 @@ impl eframe::App for OxbenchApp {
                     });
             });
         self.palette.show(&ctx, &mut actions);
+        for tool in self.tools.values_mut() {
+            tool.background(&ctx);
+        }
+        actions.extend(
+            take_tool_requests(&ctx)
+                .into_iter()
+                .map(AppAction::OpenTool),
+        );
 
         for action in actions {
             self.apply_action(&ctx, action);
